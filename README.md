@@ -10,7 +10,11 @@ A cozy incremental pet game about feeding **Snek**, a small pastel snake who lov
 Pet Snek for hearts, buy snacks, watch Snek grow longer, and fill the terrarium with cozy things.
 
 Everything is drawn in code and every sound, including the background music, is synthesized at startup.
-There are no image or audio assets; `assets/` only holds the app icon and Android splash.
+The Python game has no image or audio assets; `assets/` only holds the app icon and Android splash.
+
+**Version 2 is a Godot game** in [`godot/`](godot): the same Snek with drawn art, day and night, hats, critters and a
+journal, for browsers, desktops and phones. See [Snek Feed in Godot](docs/godot.md) to run, test and release it.
+The rest of this page describes the original Python game.
 
 ## Run it
 
@@ -152,6 +156,7 @@ Tool settings (ruff, mypy, pytest, coverage) all live in `pyproject.toml`.
 | Test | pytest with branch coverage on Linux for Python 3.10 to 3.13, plus Windows and macOS on 3.10 and 3.13 |
 | Test (oldest supported pygame) | the `pygame>=2.6.1` promise, by running the suite on pygame 2.6.1 |
 | Boot the game | `Game().run()` starts, handles a quit event, saves and exits 0 |
+| Godot game | the Godot project imports from a clean checkout, passes its tests and exports for the web |
 | Dependency audit | `pip-audit` against known vulnerabilities in what actually installs |
 | Lint workflows | `actionlint` over `.github/workflows` |
 | CodeQL, dependency review | static security analysis and risky-dependency checks on pull requests |

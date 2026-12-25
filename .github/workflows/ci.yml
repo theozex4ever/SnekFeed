@@ -143,6 +143,32 @@ jobs:
           PY
           test -f "$XDG_DATA_HOME/snekfeed/save.json"
 
+  godot:
+    name: Godot game (tests and web build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-godot
+      - name: Import
+        run: godot --headless --path godot --import
+      - name: Test
+        run: godot --headless --path godot -s res://tests/run.gd
+      - name: Export the web build
+        run: |
+          mkdir -p godot/build/web
+          godot --headless --path godot --export-release Web build/web/index.html
+          test -s godot/build/web/index.wasm
+          test -s godot/build/web/index.pck
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snekfeed-web
+          path: godot/build/web
+          if-no-files-found: error
+          retention-days: 14
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest
@@ -181,7 +207,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, workflows, test, oldest-supported, headless-run, audit, dependency-review]
+    needs: [lint, workflows, test, oldest-supported, headless-run, godot, audit, dependency-review]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

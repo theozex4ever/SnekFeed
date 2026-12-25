@@ -11,3 +11,10 @@ coverage.xml
 junit.xml
 .mypy_cache/
 .ruff_cache/
+
+# Godot
+godot/.godot/
+godot/build/*
+!godot/build/.gdignore
+godot/android/
+*.import.tmp

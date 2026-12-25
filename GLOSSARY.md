@@ -43,3 +43,25 @@ A care upgrade that spends hearts to offer a snack when Snek is peckish and no o
 **Shed confirmation**:
 The temporary invitation to confirm shedding with a second click on Shed. Choosing a shop tab cancels it; choosing a skin does not.
 _Avoid_: Shed cooldown
+
+## Language of the Godot version
+
+**Wish**:
+A passing craving for one unlocked snack, shown in a thought bubble with a heart. Granting it adds extra growth; ignoring it costs nothing. It is not saved.
+_Avoid_: Quest, order
+
+**Present**:
+A gift waiting in the garden once per local calendar day. It improves over the first seven visits and missed days never shrink it.
+_Avoid_: Daily streak, login reward
+
+**Critter**:
+A visiting animal attracted by a kind of decor. Greeting it earns hearts and records it in the journal.
+
+**Shimmer Scale**:
+A permanent bonus earned by shedding. Scales can also be spent on hats; spending them does not remove their heart bonus.
+
+**Journal**:
+The record of snacks eaten, critters met and badges earned. Stars and badges add a permanent heart bonus.
+
+**Backup code**:
+A copy of the save as text, for moving Snek to another device.

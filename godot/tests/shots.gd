@@ -1,0 +1,119 @@
+extends SceneTree
+## Staged screenshots for store pages and for checking layouts by eye. Needs a real renderer:
+##   godot --path godot -s res://tests/shots.gd -- <output folder> [scene name ...]
+
+const SCENES := {
+	"start": [Vector2i(1280, 720), {}],
+	"wish": [Vector2i(1280, 720), {level = 5, time = 0.2, wish = "berry", gift = true}],
+	"adore": [Vector2i(1280, 720), {level = 9, time = 0.56, love = true}],
+	"day": [Vector2i(1920, 1080), {level = 18, sheds = 1, time = 0.3}],
+	"night": [Vector2i(1920, 1080), {level = 33, sheds = 6, time = 0.8, tab = "decor", hat = "wizard"}],
+	"wardrobe": [Vector2i(1920, 1080), {level = 24, sheds = 4, time = 0.3, tab = "shed", hat = "flower"}],
+	"journal": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
+	"badges": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "badges"}],
+	"settings": [Vector2i(1280, 720), {level = 12, sheds = 1, time = 0.3, open = "settings"}],
+	"welcome": [Vector2i(1280, 720), {level = 12, sheds = 1, time = 0.1, open = "welcome"}],
+	"phone_wide": [Vector2i(1200, 540), {level = 14, sheds = 2, time = 0.3, hat = "bow"}],
+	"phone_tall": [Vector2i(540, 1170), {level = 22, sheds = 3, time = 0.3, hat = "party", tab = "decor"}],
+	"phone_night": [Vector2i(540, 1170), {level = 38, sheds = 9, time = 0.8, hat = "crown"}],
+	"phone_settings": [Vector2i(540, 1170), {level = 12, time = 0.3, open = "settings"}],
+	"play_1_feed": [Vector2i(1080, 1920), {level = 14, sheds = 2, time = 0.3, hat = "bow"}],
+	"play_2_night": [Vector2i(1080, 1920), {level = 33, sheds = 6, time = 0.8, hat = "wizard", tab = "decor"}],
+	"play_3_wardrobe": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, hat = "flower", tab = "shed"}],
+	"play_4_journal": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
+	"tablet": [Vector2i(1024, 768), {level = 26, sheds = 7, time = 0.64, hat = "chef"}],
+}
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var out := args[0]
+	var wanted := args.slice(1)
+	DirAccess.make_dir_recursive_absolute(out)
+	for scene: String in SCENES:
+		if wanted.is_empty() or scene in wanted:
+			await _shoot(scene, out)
+	quit()
+
+
+func _shoot(scene: String, out: String) -> void:
+	seed(scene.hash())
+	var o: Dictionary = SCENES[scene][1]
+	root.size = SCENES[scene][0]
+	await process_frame
+	var save := "user://shots/%s.json" % scene
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var st := GameState.new()
+	for key: String in ["level", "sheds"]:
+		if o.has(key):
+			st.set(key, o[key])
+	if st.level > 1:
+		st.hearts = pow(10.0, 1.5 + st.level * 0.24)
+		st.lifetime_hearts = st.hearts * 9.0
+		st.pets = 640
+		st.snacks_eaten = 212
+		st.butterflies = 9
+		st.scales = st.sheds * 26
+		st.tummy = 58.0
+		st.mood = 86.0
+		st.xp = Data.xp_needed(st.level) * 0.62
+		st.skin = Data.SKINS[mini(st.sheds, 9)].key
+		for d in Data.DECOR:
+			if st.level >= d.unlock:
+				st.decor[d.key] = clampi((st.level - d.unlock) * 2 + 1, 1, 30)
+		for i in Data.SNACKS.size():
+			if st.level >= Data.SNACKS[i].unlock:
+				st.eaten[Data.SNACKS[i].key] = [214, 96, 51, 33, 12, 6, 3, 1, 1][i]
+		st.care = {brush = 6, rub = 4, song = 3, bowl = 2}
+		for i in Data.CRITTERS.size():
+			if st.critter_invited(Data.CRITTERS[i].key, true) and i != 4:
+				st.critters[Data.CRITTERS[i].key] = 7 - i % 5
+	if o.has("hat"):
+		st.hats[o.hat] = 1
+		st.hats.party = 1
+		st.hat = o.hat
+	st.check_achievements()
+	if not o.has("wish"):
+		st.gift_day = GameState.today()
+	SaveStore.new(save).write(st, Time.get_unix_time_from_system())
+	var game: Node = load("res://scenes/main.tscn").instantiate()
+	game.save_path = save
+	game.legacy_saves.clear()
+	game.force_phone = scene.begins_with("play_")
+	root.add_child(game)
+	game.garden.time = o.get("time", 0.2)
+	if o.has("tab"):
+		game.ui._pick_tab(o.tab)
+	for i in 420:
+		await process_frame
+		if i == 395 and o.has("wish"):
+			game.state.wish = o.wish
+			game.feeding.snacks.clear()
+		if i == 250 and st.level > 1 and not o.has("wish"):
+			game.garden.invite(["frog", "bunny", "duck", "hedgehog"].pick_random())
+			game.feeding.feast()
+		if i == 390 and st.level > 1:
+			game.garden.snek.petted()
+			game.garden.fx.hearts(game.garden.snek.head() - Vector2(0, 16), 5)
+	if o.has("love"):
+		game.garden.snek.adore()
+	if o.has("wish"):
+		game.garden.show_gift()
+	elif game.garden.gift:
+		game.garden.remove_gift()
+	match o.get("open", ""):
+		"journal": game.ui.open_journal()
+		"badges": game.ui.open_journal("badges")
+		"settings": game.ui._open("settings")
+		"welcome": game.ui.show_welcome(7.4 * 3600, 48200)
+	for i in 30:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(out.path_join(scene + ".png"))
+	print(scene, " ", root.size, " fps ", Engine.get_frames_per_second())
+	game.queue_free()
+	await process_frame
