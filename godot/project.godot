@@ -1,0 +1,67 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Snek Feed"
+config/description="A cozy incremental pet game about feeding Snek, a small pastel snake who loves snacks."
+config/version="2.0.0"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.png"
+config/quit_on_go_back=false
+config/auto_accept_quit=false
+run/low_processor_mode=false
+boot_splash/bg_color=Color(1, 0.964706, 0.92549, 1)
+boot_splash/image="res://splash.png"
+boot_splash/fullsize=false
+
+[audio]
+
+buses/default_bus_layout="res://audio/bus_layout.tres"
+
+[autoload]
+
+Sfx="*res://scripts/sfx.gd"
+
+[debug]
+
+gdscript/warnings/integer_division=0
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+pointing/emulate_touch_from_mouse=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+textures/canvas_textures/default_texture_filter=3
+environment/defaults/default_clear_color=Color(0.839, 0.941, 0.871, 1)
+anti_aliasing/quality/msaa_2d=0
+
+[importer_defaults]
+
+texture={
+"mipmaps/generate": true,
+"process/fix_alpha_border": true
+}
+
+[shader_globals]
+
+motion={
+"type": "float",
+"value": 1.0
+}

@@ -1,0 +1,351 @@
+extends "res://tests/suite.gd"
+
+
+func state(values := {}) -> GameState:
+	var st := GameState.new(0.0)
+	for key: String in values:
+		st.set(key, values[key])
+	return st
+
+
+# --- parity with the Python game -----------------------------------------------------
+
+
+func golden() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string("res://tests/golden.json"))
+
+
+func test_formulas_match_python() -> void:
+	var g := golden()
+	for i in g.xp_needed.size():
+		near(Data.xp_needed(i + 1), g.xp_needed[i], "xp_needed(%d)" % (i + 1))
+	for pair: Array in g.fmt:
+		eq(Num.short(pair[0]), pair[1], "short(%s)" % pair[0])
+
+
+func test_recorded_sessions_match_python() -> void:
+	var g := golden()
+	for s in g.sessions.size():
+		var session: Dictionary = g.sessions[s]
+		var st: GameState = GameState.from_dict(session.start, 0.0).state
+		var feeding := Feeding.new(st)
+		for i in session.log.size():
+			var step: Array = session.log[i]
+			match step[0]:
+				"pet": st.pet()
+				"tick": st.tick(step[1])
+				"snack": feeding.buy(step[1])
+				"decor": st.buy_decor(step[1])
+				"care": st.buy_care(step[1])
+				"land":
+					for id: int in feeding.snacks.keys():
+						feeding.land(id)
+					feeding.advance(0.0)
+				"claim": feeding.claim(int(step[1]))
+				"advance": feeding.advance(step[1])
+				"away": st.credit_away(step[1])
+				"gain": st.gain_xp(step[1])
+			for k in g.watched.size():
+				# Journal stars are new in the port, so stay below the first one (10 of a snack).
+				near(st.get(g.watched[k]), step[2][k], "session %d step %d %s after %s" % [s, i, g.watched[k], step[0]])
+			eq(feeding.snacks.size(), int(step[3]), "session %d step %d snacks" % [s, i])
+			if failures.size() > 0:
+				return
+
+
+# --- economy -----------------------------------------------------------------------------
+
+
+func test_snack_needs_hearts_room_and_unlock() -> void:
+	var st := state({hearts = 5.0})
+	ok(not st.buy_snack("berry"), "too poor")
+	st.hearts = 1000.0
+	ok(not st.buy_snack("blue"), "locked")
+	st.tummy = Data.TUMMY_MAX
+	ok(not st.buy_snack("berry"), "full")
+	st.tummy = 0.0
+	ok(st.buy_snack("berry"), "allowed")
+	eq(st.hearts, 990.0, "charged once")
+
+
+func test_bulk_decor_price_is_the_sum_of_single_prices() -> void:
+	var st := state({hearts = 1e6})
+	st.decor.pebble = 4
+	var one_by_one := 0.0
+	var other := state()
+	for i in 10:
+		other.decor.pebble = 4 + i
+		one_by_one += other.decor_cost("pebble")
+	near(st.decor_cost("pebble", 10), one_by_one, "bulk of 10")
+	ok(st.buy_decor("pebble", 10), "bulk buy")
+	eq(st.decor.pebble, 14, "count")
+	near(st.hearts, 1e6 - one_by_one, "charge")
+
+
+func test_max_affordable_is_exact() -> void:
+	for bank: float in [0.0, 14.9, 15.0, 32.25, 1000.0, 123456.0, 1e12]:
+		var st := state({hearts = bank})
+		var n := st.decor_affordable("pebble")
+		ok(n == 1 or st.decor_cost("pebble", n) <= bank, "can pay for %d with %s" % [n, bank])
+		ok(st.decor_cost("pebble", n + 1) > bank, "could not buy more than %d with %s" % [n, bank])
+
+
+func test_locked_or_maxed_things_cannot_be_bought() -> void:
+	var st := state({hearts = 1e30})
+	ok(not st.buy_decor("dome"), "locked decor")
+	for i in 40:
+		st.buy_care("brush")
+	eq(st.care.brush, 25, "brush cap")
+
+
+func test_every_table_is_consistent() -> void:
+	for table: Array[Dictionary] in [Data.SNACKS, Data.DECOR]:
+		for i in range(1, table.size()):
+			ok(table[i].unlock > table[i - 1].unlock and table[i].cost > table[i - 1].cost, table[i].key + " in order")
+	for c in Data.CRITTERS:
+		ok(not Data.find(Data.DECOR, c.needs).is_empty(), c.key + " needs real decor")
+	var st := state()
+	for a in Data.ACHIEVEMENTS:
+		st.stat(a.stat)
+	eq(Data.find(Data.ACHIEVEMENTS, "menu").goal, Data.SNACKS.size(), "menu badge counts every snack")
+	eq(Data.find(Data.ACHIEVEMENTS, "crit2").goal, Data.CRITTERS.size(), "neighbor badge counts every critter")
+	eq(Data.find(Data.ACHIEVEMENTS, "shed2").goal, Data.SKINS.size() - 1, "skin badge counts every skin")
+
+
+func test_every_achievement_is_reachable() -> void:
+	var st := state({pets = 9999, snacks_eaten = 9999, best_level = 40, lifetime_hearts = 1e13, butterflies = 99, sheds = 9})
+	for table: Dictionary in [st.eaten, st.critters, st.hats, st.decor]:
+		for key: String in table:
+			table[key] = 99
+	eq(st.check_achievements().size(), Data.ACHIEVEMENTS.size(), "all unlock")
+	eq(st.check_achievements().size(), 0, "only once")
+
+
+func test_collection_raises_income() -> void:
+	var st := state()
+	st.eaten.berry = 9
+	near(st.collection_mult(), 1.0, "no star at 9")
+	st.eat("berry")
+	near(st.collection_mult(), 1.01, "star at 10")
+	st.achievements.pets1 = 1
+	near(st.collection_mult(), 1.03, "badge adds 2%")
+
+
+func test_hats_spend_scales_without_losing_the_bonus() -> void:
+	var st := state({scales = 11})
+	var before := st.scale_mult()
+	ok(st.buy_hat("bow"), "buy")
+	eq(st.scales_free(), 8, "spent")
+	eq(st.scale_mult(), before, "bonus kept")
+	ok(not st.buy_hat("bow"), "no duplicates")
+	ok(not st.buy_hat("crown"), "too expensive")
+	eq(st.hat, "bow", "worn")
+
+
+func test_critters_need_their_decor() -> void:
+	var st := state()
+	eq(st.pick_critter(true, 0.0), "", "empty garden")
+	st.decor.lantern = 1
+	eq(st.pick_critter(false, 0.5), "", "moth waits for night")
+	eq(st.pick_critter(true, 0.999), "moth", "moth at night")
+	st.decor.fern = 3
+	st.mood = 10.0
+	var gift := st.greet_critter("ladybug")
+	ok(gift > 0.0 and st.mood == 22.0 and st.critters.ladybug == 1, "gift, mood and journal")
+
+
+func test_butterfly_rewards() -> void:
+	var st := state({hearts = 100.0})
+	eq(st.butterfly_reward(0.9).kind, "lucky", "no decor means hearts")
+	st.decor.pebble = 1
+	eq(st.butterfly_reward(0.6).kind, "frenzy", "frenzy")
+	near(st.mult() / st.mult(false), 7.0, "frenzy multiplies")
+	eq(st.butterfly_reward(0.9).kind, "feast", "feast")
+	eq(st.butterflies, 3, "counted")
+
+
+func test_shed_climbs_and_keeps_the_right_things() -> void:
+	var st := state({hearts = 1e9, level = 14})
+	eq(st.shed(), 0, "too early")
+	st.level = 20
+	st.best_level = 20
+	st.decor.fern = 10
+	st.eaten.berry = 50
+	st.scales = 0
+	var gain := st.shed()
+	eq(gain, 31, "gain")
+	eq([st.level, st.hearts, st.decor.fern, st.sheds, st.skin], [1, 0.0, 0, 1, "peach"], "reset")
+	eq([st.eaten.berry, st.best_level], [50, 20], "journal kept")
+	eq(st.shed_level(), 19, "next shed asks for more")
+	st.level = 15
+	eq(st.shed(), 0, "the old level is no longer enough")
+	st.sheds = 50
+	eq(st.shed_level(), Data.SHED_MAX_LEVEL, "requirement stops climbing")
+
+
+# --- feeding --------------------------------------------------------------------------------
+
+
+func test_purchase_through_meal_credit() -> void:
+	var st := state({hearts = 100.0, tummy = 0.0, mood = 0.0})
+	var f := Feeding.new(st)
+	var id := f.buy("berry")
+	eq(st.hearts, 90.0, "charged")
+	ok(not f.claim(id), "falling snacks cannot be claimed")
+	f.land(id)
+	ok(f.claim(id) and not f.claim(id), "claimed once")
+	eq(f.advance(0.4), {}, "still chewing")
+	near(f.snacks[id].bite(), 0.4 / 0.45, "bite")
+	eq(f.advance(0.1), {id = id, key = "berry", levels = 0, bonus = 0.0}, "credit")
+	eq([st.tummy, st.xp, st.snacks_eaten, st.eaten.berry], [12.0, 5.0, 1, 1], "effects")
+	eq(f.advance(1.0), {}, "never credited twice")
+
+
+func test_reservations_and_denials() -> void:
+	var st := state({hearts = 100.0, tummy = 90.0})
+	var f := Feeding.new(st)
+	var id := f.buy("berry")
+	f.land(id)
+	f.claim(id)
+	eq(f.denial("berry"), "full", "claimed snack still reserves room")
+	eq(f.buy("berry"), -1, "denied")
+	eq(st.hearts, 90.0, "denial is free")
+	eq(f.denial("blue"), "locked", "locked")
+	st.tick(5.0)
+	eq(f.denial("berry"), "", "digestion frees room")
+
+
+func test_cap_and_feast() -> void:
+	var st := state({hearts = 1000.0, tummy = 0.0})
+	var f := Feeding.new(st)
+	for i in 8:
+		ok(f.buy("berry") >= 0, "buy %d" % i)
+	eq(f.denial("berry"), "cap", "eight at most")
+	f.feast()
+	eq(f.snacks.size(), 11, "a feast ignores the cap")
+	eq(st.hearts, 920.0, "and is free")
+
+
+func test_auto_bowl_refills_the_frame_after_a_meal() -> void:
+	var st := state({hearts = 1000.0, tummy = 0.0})
+	st.care.bowl = 1
+	var f := Feeding.new(st)
+	var id := f.buy("berry")
+	f.land(id)
+	f.advance(1.0)
+	f.claim(id)
+	f.advance(0.5)
+	eq(f.snacks.size(), 0, "not in the same frame")
+	f.advance(0.0)
+	eq(f.snacks.values()[0].source, "bowl", "served")
+	eq([st.hearts, st.bowl_timer], [980.0, 24.0], "paid, on cooldown")
+
+
+func test_shed_mid_meal_cancels_everything() -> void:
+	var st := state({hearts = 1e6, level = 15, tummy = 0.0})
+	var f := Feeding.new(st)
+	f.feast()
+	var ids := f.snacks.keys()
+	f.land(ids[0])
+	f.claim(ids[0])
+	f.advance(0.4)
+	ok(f.shed() > 0, "shed")
+	eq(f.advance(1.0), {}, "no credit for the old run")
+	st.hearts = 100.0
+	var id := f.buy("berry")
+	ok(not ids.has(id), "ids are never reused")
+
+
+# --- wishes, presents and names ------------------------------------------------------
+
+
+func test_wishes_make_cheap_snacks_worth_serving() -> void:
+	var st := state({level = 1})
+	st.make_wish(0.5)
+	eq(st.wish, "", "a baby with one snack has nothing to wish for")
+	st.level = 10
+	for i in 20:
+		var last := st.wish
+		st.make_wish(i / 20.0)
+		ok(st.wish != last and st.snack_unlocked(st.wish), "a new, unlocked wish")
+	st.wish = "berry"
+	eq(st.grant_wish("egg"), 0.0, "something else is fine, just not the wish")
+	eq(st.wish, "berry", "and the wish stays")
+	eq(st.grant_wish("berry"), 1500.0, "one and a half dumplings of growth")
+	eq(st.grant_wish("berry"), 0.0, "granted once")
+
+
+func test_daily_present() -> void:
+	var st := state()
+	eq(st.gift_ready(100), false, "not before Snek's first level")
+	st.best_level = 2
+	st.decor.rock = 1
+	var first: float = st.open_gift(100).hearts
+	eq([st.open_gift(100), st.gift_ready(99)], [{}, false], "one a day, and turning the clock back gives none")
+	var later: float = st.open_gift(160).hearts
+	ok(later > first, "two months away still counts as the next visit")
+	var scales := 0
+	for day in range(161, 166):
+		scales += st.open_gift(day).scales
+	eq([st.visits, scales, st.scales], [7, 3, 3], "the seventh holds scales")
+
+
+func test_names_are_tidied() -> void:
+	eq(GameState.tidy_name("  Noodle "), "Noodle", "trimmed")
+	eq(GameState.tidy_name("\n\t "), "Snek", "never blank")
+	eq(GameState.tidy_name("Sir Hissington III").length() <= 12, true, "fits the interface")
+
+
+# --- pacing -----------------------------------------------------------------------------------
+
+
+## A steady player: one pet a second, best snack when there is room, best payback first.
+## Each snack costs 3.5 s of falling, walking and chewing.
+func play_to_shed(st: GameState, limit: float) -> float:
+	var t := 0.0
+	var dt := 0.5
+	var pets_due := 0.0
+	var busy := 0.0
+	while st.level < st.shed_level() and t < limit:
+		st.tick(dt)
+		t += dt
+		busy -= dt
+		pets_due += dt
+		if pets_due >= 1.0:
+			pets_due -= 1.0
+			st.pet()
+		if busy <= 0.0 and st.has_room():
+			for i in range(Data.SNACKS.size() - 1, -1, -1):
+				var s := Data.SNACKS[i]
+				if st.can_buy_snack(s.key) and (s.key == st.best_snack() or st.tummy < 20.0):
+					st.buy_snack(s.key)
+					st.eat(s.key)
+					busy = 3.5
+					break
+		var pick := ""
+		var payback := INF
+		for d in Data.DECOR:
+			if st.level >= d.unlock and st.decor_cost(d.key) / d.rate < payback:
+				payback = st.decor_cost(d.key) / d.rate
+				pick = d.key
+		if st.tummy > 70.0 or st.decor_cost(pick) < st.hearts * 0.5:
+			st.buy_decor(pick)
+		for c in Data.CARE:
+			if c.key != "bowl" and st.care_cost(c.key) < st.hearts * 0.5:
+				st.buy_care(c.key)
+		st.check_achievements()
+	return t
+
+
+func test_later_runs_stay_worth_playing() -> void:
+	var st := state()
+	var minutes: Array[int] = []
+	for i in Data.SKINS.size() - 1:
+		minutes.append(int(play_to_shed(st, 6.0 * 3600.0) / 60.0))
+		if st.shed() == 0:
+			break
+	print("    minutes per shed: ", minutes, "  total ", minutes.reduce(func(a: int, b: int) -> int: return a + b))
+	eq(minutes.size(), Data.SKINS.size() - 1, "every skin is reachable")
+	ok(minutes[0] >= 25 and minutes[0] <= 75, "first shed fits a session or two: %d" % minutes[0])
+	for m in minutes:
+		ok(m >= 15 and m <= 180, "no run is trivial or a wall: %s" % [minutes])

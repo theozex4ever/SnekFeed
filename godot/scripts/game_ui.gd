@@ -1,0 +1,891 @@
+class_name GameUI
+extends CanvasLayer
+## HUD, shop, wardrobe, journal, settings, toasts and the welcome-back card.
+##
+## The interface never changes the game itself: presses leave as `action(kind, key, count)`
+## and Game answers. It is rebuilt whenever the screen changes shape or size class.
+
+signal action(kind: String, key: String, count: int)
+signal import_requested(text: String)
+signal reset_requested
+
+const TABS := [["snack", "Snacks"], ["decor", "Home"], ["care", "Care"], ["shed", "Shed"]]
+const CONFIRM_SECONDS := 3.0
+
+var tab := "snack"
+var bulk := 1
+var portrait := false
+var backup_text := ""  ## filled by Game when the settings card asks for it
+var free_rect := Rect2()  ## the part of the screen the garden may use, after build()
+
+var _root := Control.new()
+var _view := Vector2(1280, 720)
+var _safe := Vector4.ZERO  # left, top, right, bottom insets
+var _st: GameState
+var _feeding: Feeding
+
+var _hearts: Label
+var _heart_icon: TextureRect
+var _rate: Label
+var _level: Label
+var _level_disc: Control
+var _xp: ProgressBar
+var _xp_text: Label
+var _tummy: ProgressBar
+var _mood: ProgressBar
+var _mute: Button
+var _tabs := {}
+var _dots := {}
+var _name_label: Label
+var _more: Label
+var _bulk_line: Control
+var _scroll: ScrollContainer
+var _list: VBoxContainer
+var _rows: Array[ShopRow] = []
+var _shed_button: Button
+var _shed_scales: Label
+var _shed_confirm := 0.0
+var _toast_queue: Array[Dictionary] = []
+var _toast: PanelContainer
+var _hint: PanelContainer
+var _hint_text: Label
+var _frenzy: PanelContainer
+var _frenzy_bar: ProgressBar
+var _modal: Control
+var _modal_kind := ""
+var _welcome := Vector2.ZERO  # seconds away, hearts earned
+var _journal_tab := "snacks"
+var _shown_hearts := 0.0
+var _tick := 0.0
+
+
+func _init() -> void:
+	layer = 5
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+
+
+func bind(st: GameState, feeding: Feeding) -> void:
+	_st = st
+	_feeding = feeding
+	_shown_hearts = st.hearts
+
+
+# --- building ----------------------------------------------------------------------------
+
+
+func build(view: Vector2, safe: Vector4, compact: bool) -> void:
+	_view = view
+	_safe = safe
+	portrait = view.y > view.x * 1.05
+	Look.compact = compact
+	_root.theme = Look.theme()
+	for child in _root.get_children():
+		_root.remove_child(child)
+		child.queue_free()
+	_toast = null
+	_modal = null
+	var m := 10.0 if compact else 14.0
+	var left := safe.x + m
+	var top := safe.y + m
+	var right := view.x - safe.z - m
+	var bottom := view.y - safe.w - m
+	var hud := _build_hud(portrait)
+	var panel := _build_panel()
+	_root.add_child(hud)
+	_root.add_child(panel)
+	if portrait:
+		var panel_h := roundf(view.y * 0.43)
+		_place(panel, Rect2(left, bottom - panel_h, right - left, panel_h))
+		var hud_h := hud.get_combined_minimum_size().y
+		_place(hud, Rect2(left, top, right - left, hud_h))
+		free_rect = Rect2(left, top + hud_h + 6, right - left, bottom - panel_h - top - hud_h - 12)
+	else:
+		var panel_w := clampf(view.x * 0.33, 390.0, 460.0)
+		_place(panel, Rect2(right - panel_w, top, panel_w, bottom - top))
+		if hud.get_combined_minimum_size().x > right - panel_w - m - left:  # squarish screens
+			_root.remove_child(hud)
+			hud.queue_free()
+			hud = _build_hud(true)
+			_root.add_child(hud)
+		var hud_h := hud.get_combined_minimum_size().y
+		_place(hud, Rect2(left, top, right - panel_w - m - left, hud_h))
+		free_rect = Rect2(left, top + hud_h + 4, right - panel_w - m - left, view.y - safe.w - top - hud_h - 6)
+	_build_overlays()
+	_fill_list()
+	if _modal_kind != "":
+		_open(_modal_kind)
+	refresh(true)
+
+
+func _place(c: Control, r: Rect2) -> void:
+	c.position = r.position
+	c.size = r.size
+
+
+func _build_hud(two_rows: bool) -> Control:
+	var hud := Look.card(Color(1, 1, 1, 0.94), 24, 0, 6)
+	hud.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style: StyleBoxFlat = hud.get_theme_stylebox("panel")
+	style.content_margin_left = 16
+	style.content_margin_right = 12
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+
+	var money := Look.hbox(8)
+	_heart_icon = Look.icon("icons/heart", 46 if Look.compact else 42)
+	money.add_child(_heart_icon)
+	var amounts := Look.vbox(-4)
+	_hearts = Look.label("0", "huge", Data.INK, true)
+	_rate = Look.label("", "small", Data.INK_SOFT)
+	amounts.add_child(_hearts)
+	amounts.add_child(_rate)
+	money.add_child(amounts)
+	money.custom_minimum_size.x = 176 if Look.compact else 178
+
+	var growth := Look.hbox(8)
+	growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var disc := PanelContainer.new()
+	var px := 54.0 if Look.compact else 50.0
+	var round_box := Look.box(Data.LILAC, 30)
+	round_box.set_border_width_all(3)
+	round_box.border_color = Data.LILAC_DEEP
+	disc.add_theme_stylebox_override("panel", round_box)
+	disc.custom_minimum_size = Vector2(px, px)
+	disc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level = Look.label("1", "title", Data.INK, true)
+	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	disc.add_child(_level)
+	_level_disc = disc
+	growth.add_child(disc)
+	var grow := Look.vbox(2)
+	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_name_label = Look.label("Snek", "small", Data.INK, true)
+	_name_label.clip_text = true
+	grow.add_child(_name_label)
+	_xp = Look.bar(Data.LILAC_DEEP.lightened(0.25))
+	grow.add_child(_xp)
+	_xp_text = Look.label("", "tiny", Data.INK_SOFT)
+	_xp_text.clip_text = true
+	grow.add_child(_xp_text)
+	growth.add_child(grow)
+
+	var needs := GridContainer.new()
+	needs.columns = 2
+	needs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	needs.add_theme_constant_override("h_separation", 8)
+	needs.add_theme_constant_override("v_separation", 2)
+	needs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	needs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tummy = Look.bar(Color8(255, 178, 128))
+	_mood = Look.bar(Data.PINK)
+	needs.add_child(Look.label("Tummy", "small", Data.INK, true))
+	needs.add_child(_tummy)
+	needs.add_child(Look.label("Mood", "small", Data.INK, true))
+	needs.add_child(_mood)
+
+	var buttons := Look.hbox(6)
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mute = Look.round_button("icons/sound", func() -> void: action.emit("mute", "", 1), "Mute sounds and music")
+	buttons.add_child(_mute)
+	buttons.add_child(Look.round_button("icons/book", _open.bind("journal"), "Journal"))
+	buttons.add_child(Look.round_button("icons/gear", _open.bind("settings"), "Settings"))
+
+	if two_rows:
+		var rows := Look.vbox(6)
+		var first := Look.hbox(8)
+		first.add_child(money)
+		first.add_child(Look.spacer())
+		first.add_child(buttons)
+		var second := Look.hbox(16)
+		second.add_child(growth)
+		second.add_child(needs)
+		rows.add_child(first)
+		rows.add_child(second)
+		hud.add_child(rows)
+	else:
+		var line := Look.hbox(14)
+		for part: Control in [money, growth, needs, buttons]:
+			line.add_child(part)
+		hud.add_child(line)
+	return hud
+
+
+func _build_panel() -> Control:
+	var panel := Look.card(Color8(252, 247, 255, 245), 26, 12, 8)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var all := Look.vbox(10)
+	panel.add_child(all)
+	var tabs := Look.hbox(6)
+	_tabs.clear()
+	for t: Array in TABS:
+		var b := Look.button(t[1], Data.LILAC, _pick_tab.bind(t[0]))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		tabs.add_child(b)
+		_tabs[t[0]] = b
+	for key: String in _tabs:
+		var dot := Look.card(Data.PINK_DEEP, 7, 0, 0)
+		dot.custom_minimum_size = Vector2(13, 13)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		dot.position += Vector2(-15, 2)
+		_tabs[key].add_child(dot)
+		_dots[key] = dot
+	all.add_child(tabs)
+
+	var bulk_line := Look.hbox(6)
+	bulk_line.add_child(Look.label("Buy", "small", Data.INK_SOFT, true))
+	for amount: int in [1, 10, 0]:
+		var b := Look.button("Max" if amount == 0 else "x%d" % amount, Data.MINT, func() -> void:
+			bulk = amount
+			Sfx.play("tap")
+			_paint_bulk()
+			refresh(true))
+		b.set_meta("amount", amount)
+		b.custom_minimum_size = Vector2(64, 44 if Look.compact else 32)
+		b.add_theme_font_size_override("font_size", Look.size("small"))
+		bulk_line.add_child(b)
+	all.add_child(bulk_line)
+	_bulk_line = bulk_line
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_scroll.scroll_deadzone = 12
+	all.add_child(_scroll)
+	_list = Look.vbox(8)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.mouse_filter = Control.MOUSE_FILTER_PASS
+	_scroll.add_child(_list)
+	return panel
+
+
+func _build_overlays() -> void:
+	_hint = Look.card(Color(1, 1, 1, 0.92), 16, 10, 4)
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_text = Look.label("", "body", Data.INK, true)
+	_hint_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.add_child(_hint_text)
+	_hint.visible = false
+	_root.add_child(_hint)
+
+	_frenzy = Look.card(Color(1, 1, 1, 0.92), 16, 8, 4)
+	_frenzy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := Look.hbox(10)
+	line.add_child(Look.label("Hearts x%d" % int(Data.FRENZY_MULT), "body", Color8(176, 112, 24), true))
+	_frenzy_bar = Look.bar(Color8(250, 196, 82), 14)
+	_frenzy_bar.custom_minimum_size.x = 150
+	line.add_child(_frenzy_bar)
+	_frenzy.add_child(line)
+	_frenzy.visible = false
+	_root.add_child(_frenzy)
+
+
+func _pick_tab(key: String) -> void:
+	tab = key
+	_shed_confirm = 0.0
+	Sfx.play("tap")
+	_fill_list()
+	_scroll.scroll_vertical = 0
+	refresh(true)
+
+
+func _paint_bulk() -> void:
+	for b in _bulk_line.get_children():
+		if b is Button:
+			Look.paint(b, Data.MINT if b.get_meta("amount") == bulk else Color8(240, 234, 246), 12, 4)
+
+
+func _fill_list() -> void:
+	for child in _list.get_children():
+		_list.remove_child(child)
+		child.queue_free()
+	_rows.clear()
+	_shed_button = null
+	_more = null
+	for key: String in _tabs:
+		Look.paint(_tabs[key], Data.LILAC if key == tab else Color8(240, 234, 246), 14, 6)
+	_bulk_line.visible = tab == "decor"
+	_paint_bulk()
+	if tab == "shed":
+		_fill_wardrobe()
+		return
+	var table: Array[Dictionary] = {"snack": Data.SNACKS, "decor": Data.DECOR, "care": Data.CARE}[tab]
+	for item in table:
+		var row := ShopRow.new()
+		row.setup(tab, item)
+		row.pressed.connect(func() -> void: action.emit(row.kind, row.row.key, row.count()))
+		_list.add_child(row)
+		_rows.append(row)
+	_more = Look.label("", "small", Data.INK_SOFT)
+	_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_more.custom_minimum_size.y = 34
+	_more.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_list.add_child(_more)
+
+
+# --- wardrobe ---------------------------------------------------------------------------------
+
+
+func _fill_wardrobe() -> void:
+	var card := Look.card()
+	var v := Look.vbox(8)
+	card.add_child(v)
+	v.add_child(Look.label("Shed Skin", "title", Data.INK, true))
+	v.add_child(Look.wrapped(
+		"At Lv %d Snek can shed. Snek becomes tiny and the home resets, but Snek keeps Shimmer Scales: +5%% hearts each, forever. Every shed reveals a new skin.".replace("Snek", _st.name) % _st.shed_level()))
+	var have := Look.hbox(6)
+	have.add_child(Look.icon("icons/scale", 28))
+	_shed_scales = Look.label("", "body", Data.INK, true)
+	have.add_child(_shed_scales)
+	v.add_child(have)
+	_shed_button = Look.button("", Data.BUTTER, _press_shed)
+	v.add_child(_shed_button)
+	_list.add_child(card)
+
+	var skins := _wardrobe_card("Skins", "")
+	var unlocked := _st.unlocked_skins()
+	for skin in Data.SKINS:
+		var known: bool = skin.key in unlocked
+		var b := _tile_button(skin.name if known else "???", _st.skin == skin.key, known)
+		var p := SkinPreview.new()
+		p.skin = skin
+		p.known = known
+		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.get_child(0).add_child(p)
+		b.get_child(0).move_child(p, 0)
+		if known:
+			b.pressed.connect(func() -> void: action.emit("skin", skin.key, 1))
+		skins.add_child(b)
+
+	var hats := _wardrobe_card("Hats", "Spending scales never lowers their heart bonus.")
+	for hat in Data.HATS:
+		var owned: bool = _st.hats[hat.key] > 0
+		var b := _tile_button(hat.name if owned else "%d scales" % hat.cost, owned and _st.hat == hat.key, owned or _st.scales_free() >= hat.cost)
+		b.tooltip_text = hat.name
+		b.accessibility_name = hat.name if owned else "%s, %d scales" % [hat.name, hat.cost]
+		var i := Look.icon("hats/" + hat.key, 40)
+		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		i.modulate.a = 1.0 if owned else 0.55
+		b.get_child(0).add_child(i)
+		b.get_child(0).move_child(i, 0)
+		b.pressed.connect(func() -> void: action.emit("hat", hat.key, 1))
+		hats.add_child(b)
+
+
+func _wardrobe_card(title: String, note: String) -> GridContainer:
+	var card := Look.card()
+	var v := Look.vbox(8)
+	card.add_child(v)
+	v.add_child(Look.label(title, "title", Data.INK, true))
+	if note != "":
+		v.add_child(Look.wrapped(note))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.mouse_filter = Control.MOUSE_FILTER_PASS
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+	_list.add_child(card)
+	return grid
+
+
+func _tile_button(text: String, chosen: bool, enabled: bool) -> Button:
+	var b := Button.new()
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.custom_minimum_size = Vector2(0, 98 if Look.compact else 90)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.accessibility_name = text
+	Look.paint(b, Data.LILAC if chosen else Color8(248, 244, 250) if enabled else Color8(242, 238, 244), 16, 0)
+	Look.springy(b)
+	var v := Look.vbox(0)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	b.add_child(v)
+	var l := Look.label(text, "tiny", Data.INK if enabled else Data.INK_SOFT, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	v.add_child(l)
+	return b
+
+
+## The first press asks, the second within three seconds sheds.
+func _press_shed() -> void:
+	if _st.shed_gain() == 0:
+		action.emit("deny", "", 1)
+	elif _shed_confirm <= 0.0:
+		_shed_confirm = CONFIRM_SECONDS
+		Sfx.play("tap")
+		refresh(true)
+	else:
+		_shed_confirm = 0.0
+		action.emit("shed", "", 1)
+
+
+# --- live values --------------------------------------------------------------------------------
+
+
+func _process(delta: float) -> void:
+	if _st == null or _hearts == null:
+		return
+	# The counter rolls instead of jumping, but always lands on the real value.
+	_shown_hearts = lerpf(_shown_hearts, _st.hearts, 1.0 - exp(-14.0 * delta))
+	if absf(_shown_hearts - _st.hearts) < maxf(0.05, _st.hearts * 0.0005):
+		_shown_hearts = _st.hearts
+	_hearts.text = Num.short(_shown_hearts)
+	_xp.value = lerpf(_xp.value, _st.xp / Data.xp_needed(_st.level), 1.0 - exp(-10.0 * delta))
+	_tummy.value = lerpf(_tummy.value, _st.tummy / Data.TUMMY_MAX, 1.0 - exp(-10.0 * delta))
+	_mood.value = lerpf(_mood.value, _st.mood / Data.MOOD_MAX, 1.0 - exp(-10.0 * delta))
+	_frenzy.visible = _st.frenzy_left > 0.0
+	_frenzy_bar.value = _st.frenzy_left / Data.FRENZY_SECONDS
+	if _shed_confirm > 0.0:
+		_shed_confirm -= delta
+		if _shed_confirm <= 0.0:
+			refresh(true)
+	_tick -= delta
+	if _tick <= 0.0:
+		refresh()
+	_float(_hint, free_rect.end.y - 14.0, 1.0)
+	_float(_frenzy, free_rect.end.y - (70.0 if _hint.visible else 14.0), 1.0)
+	_next_toast()
+
+
+## Centre a floating card on the garden. `anchor` 1 hangs it above y, 0 below.
+func _float(c: Control, y: float, anchor: float) -> void:
+	c.reset_size()
+	c.position = Vector2(free_rect.get_center().x - c.size.x * 0.5, y - c.size.y * anchor)
+
+
+## Text and prices update ten times a second, or at once when `force` is set.
+func refresh(_force := false) -> void:
+	_tick = 0.1
+	if _st == null or _hearts == null:
+		return
+	var rate := _st.passive_rate()
+	_rate.text = "+%s per sec" % Num.short(rate)
+	_rate.add_theme_color_override("font_color", Color8(176, 112, 24) if _st.frenzy_left > 0.0 else Data.INK_SOFT)
+	_level.text = str(_st.level)
+	_xp_text.text = "%s / %s" % [Num.short(_st.xp), Num.short(Data.xp_needed(_st.level))]
+	_mood.tooltip_text = "Mood bonus x%.2f" % _st.mood_mult()
+	(_mute.get_node("Icon") as TextureRect).texture = load("res://art/icons/%s.svg" % ("mute" if Sfx.muted else "sound"))
+	_name_label.text = _st.name
+	for key: String in _dots:
+		_dots[key].visible = key != tab and _news(key)
+	# Show what is unlocked plus the next two surprises, not a wall of question marks.
+	var teasers := 0
+	for row in _rows:
+		if _st.level < row.row.unlock:
+			teasers += 1
+		row.visible = teasers <= 2
+		row.refresh(_st, _feeding, bulk)
+	if _more:
+		_more.visible = teasers > 2
+		_more.text = "%d more surprises as %s grows" % [teasers - 2, _st.name]
+	if _shed_button:
+		_refresh_shed()
+	_refresh_hint()
+
+
+## A tab earns its dot when it holds something new that can be had right now.
+func _news(key: String) -> bool:
+	match key:
+		"shed":
+			return _st.shed_gain() > 0
+		"decor":
+			return Data.DECOR.any(func(d: Dictionary) -> bool:
+				return _st.level >= d.unlock and _st.decor[d.key] == 0 and _st.hearts >= d.cost)
+		"care":
+			return Data.CARE.any(func(c: Dictionary) -> bool:
+				return _st.level >= c.unlock and _st.care[c.key] == 0 and _st.hearts >= c.cost)
+	return _st.wish != "" and _feeding.denial(_st.wish) == ""
+
+
+func _refresh_shed() -> void:
+	_shed_scales.text = "%d scales to spend   x%.2f hearts" % [_st.scales_free(), _st.scale_mult()]
+	var gain := _st.shed_gain()
+	if gain == 0:
+		_shed_button.text = "Grow %s to Lv %d first" % [_st.name, _st.shed_level()]
+		Look.paint(_shed_button, Data.DISABLED)
+	elif _shed_confirm > 0.0:
+		_shed_button.text = "Really? Press again to shed"
+		Look.paint(_shed_button, Data.PINK)
+	else:
+		_shed_button.text = "Shed now for +%d scales" % gain
+		Look.paint(_shed_button, Data.BUTTER)
+
+
+func _refresh_hint() -> void:
+	var touch := DisplayServer.is_touchscreen_available()
+	var text := ""
+	if _st.sheds == 0:
+		if _st.pets < 5:
+			text = ("Tap or stroke %s to give pets" if touch else "Click or stroke %s to give pets") % _st.name
+		elif _st.snacks_eaten == 0 and _feeding.snacks.is_empty():
+			text = ("Buy %s a Strawberry" if _st.hearts >= 10.0 else "Pet %s for a few more hearts") % _st.name
+		elif _st.snacks_eaten > 0 and _st.stat("decor") == 0.0:
+			text = "Home items earn hearts on their own"
+		elif _st.snacks_eaten > 0 and _st.level < 3:
+			text = "Snacks help %s grow" % _st.name
+	_hint.visible = text != ""
+	_hint_text.text = text
+
+
+func punch_level() -> void:
+	_punch(_level_disc, 1.3)
+
+
+func punch_hearts() -> void:
+	_punch(_heart_icon, 1.18)
+
+
+func _punch(c: Control, to: float) -> void:
+	if not c or not c.is_inside_tree():
+		return
+	c.pivot_offset = c.size * 0.5
+	c.scale = Vector2(to, to)
+	c.create_tween().tween_property(c, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func rebuild_list() -> void:
+	var at := _scroll.scroll_vertical
+	_fill_list()
+	refresh(true)
+	_scroll.set_deferred("scroll_vertical", at)
+
+
+# --- toasts -----------------------------------------------------------------------------------------
+
+
+func toast(text: String, color := Data.LILAC, art := "") -> void:
+	if not _toast_queue.is_empty() and _toast_queue[-1].text == text:
+		return
+	if _toast_queue.size() < 6:
+		_toast_queue.append({text = text, color = color, art = art})
+
+
+func _next_toast() -> void:
+	if _toast != null or _toast_queue.is_empty():
+		return
+	var t: Dictionary = _toast_queue.pop_front()
+	_toast = Look.card(t.color, 18, 10, 6)
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := Look.hbox(8)
+	if t.art != "":
+		line.add_child(Look.icon(t.art, 30))
+	var l := Look.label(t.text, "body", Data.INK, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var widest := free_rect.size.x - 80.0
+	if Look.bold.get_string_size(t.text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.size("body")).x > widest:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = widest
+	line.add_child(l)
+	_toast.add_child(line)
+	_root.add_child(_toast)
+	_float(_toast, free_rect.position.y + 12.0, 0.0)
+	var home := _toast.position.y
+	_toast.position.y = home - 16.0
+	_toast.modulate.a = 0.0
+	var tween := _toast.create_tween()
+	tween.tween_property(_toast, "modulate:a", 1.0, 0.16)
+	tween.parallel().tween_property(_toast, "position:y", home, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(2.1 if _toast_queue.is_empty() else 1.4)
+	tween.tween_property(_toast, "modulate:a", 0.0, 0.2)
+	tween.tween_callback(func() -> void:
+		_toast.queue_free()
+		_toast = null)
+
+
+# --- cards over the garden ----------------------------------------------------------------------------
+
+
+func modal_open() -> bool:
+	return _modal != null
+
+
+func close_modal() -> void:
+	if _modal:
+		_modal.queue_free()
+		_modal = null
+	if _modal_kind == "welcome":
+		_welcome = Vector2.ZERO
+	_modal_kind = ""
+
+
+## Adds to a card the player has not dismissed yet, so no credit goes unseen.
+func show_welcome(away: float, earned: float) -> void:
+	_welcome += Vector2(away, earned)
+	_open("welcome")
+
+
+func open_journal(page := "snacks") -> void:
+	_journal_tab = page
+	_open("journal")
+
+
+func _open(kind: String) -> void:
+	if _modal:
+		_modal.queue_free()
+	_modal_kind = kind
+	Sfx.play("tap")
+	_modal = ColorRect.new()
+	(_modal as ColorRect).color = Color(0.3, 0.2, 0.32, 0.42)
+	_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			close_modal())
+	_root.add_child(_modal)
+	var card := Look.card(Data.CREAM, 28, 18, 14)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal.add_child(card)
+	var body := Look.vbox(12)
+	card.add_child(body)
+	var limit := Vector2(_view.x - _safe.x - _safe.z - 28.0, _view.y - _safe.y - _safe.w - 28.0)
+	var want := Vector2(560, 560)
+	match kind:
+		"welcome":
+			want = Vector2(430, 0)
+			_fill_welcome(body)
+			card.gui_input.connect(func(e: InputEvent) -> void:
+				if e is InputEventMouseButton and e.pressed:
+					close_modal())
+		"journal":
+			want = Vector2(620, 640)
+			_title(body, "Journal")
+			_fill_journal(body)
+		"settings":
+			want = Vector2(540, 620)
+			_title(body, "Settings")
+			_fill_settings(body)
+	card.size.x = minf(want.x, limit.x)
+	card.modulate.a = 0.0
+	# Wrapped text only knows its height once it has a width, so settle the card a frame later.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(card):
+		return
+	card.modulate.a = 1.0
+	card.size = Vector2(minf(want.x, limit.x), minf(want.y, limit.y))
+	card.position = Vector2(_safe.x + 14.0, _safe.y + 14.0) + (limit - card.size) * 0.5
+	card.pivot_offset = card.size * 0.5
+	card.scale = Vector2(0.92, 0.92)
+	card.create_tween().tween_property(card, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _title(body: VBoxContainer, text: String) -> void:
+	var line := Look.hbox()
+	line.add_child(Look.label(text, "big", Data.INK, true))
+	line.add_child(Look.spacer())
+	var x := Look.round_button("icons/close", close_modal, "Close")
+	Look.paint(x, Color.WHITE)
+	line.add_child(x)
+	body.add_child(line)
+
+
+func _fill_welcome(body: VBoxContainer) -> void:
+	for l: Label in [
+		Look.label("Welcome back!", "huge", Data.INK, true),
+		Look.wrapped("%s kept the home cozy for %s." % [_st.name, Num.span(_welcome.x)], "body"),
+	]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(l)
+	var line := Look.hbox(8)
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	line.add_child(Look.icon("icons/heart", 44))
+	line.add_child(Look.label("+" + Num.short(_welcome.y), "huge", Data.INK, true))
+	body.add_child(line)
+	body.add_child(Look.button("Hi, %s!" % _st.name, Data.PINK, close_modal))
+
+
+func _fill_journal(body: VBoxContainer) -> void:
+	var tabs := Look.hbox(6)
+	for page: Array in [["snacks", "Snacks"], ["critters", "Critters"], ["badges", "Badges"]]:
+		var b := Look.button(page[1], Data.LILAC if page[0] == _journal_tab else Color.WHITE, open_journal.bind(page[0]))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+	body.add_child(tabs)
+	var bonus := (_st.collection_mult() - 1.0) * 100.0
+	body.add_child(Look.wrapped("Stars and badges add up: +%d%% hearts so far." % roundi(bonus), "body"))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var list := Look.vbox(8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(list)
+	match _journal_tab:
+		"snacks":
+			for s in Data.SNACKS:
+				var n: int = _st.eaten[s.key]
+				var stars := _st.snack_stars(s.key)
+				var note := "Not tasted yet"
+				if n > 0:
+					note = "Eaten %d times" % n if stars == 3 else "Eaten %d, next star at %d" % [n, Data.STAR_STEPS[stars]]
+				var entry := _entry("snacks/" + s.key, s.name if n > 0 else "???", note, n > 0)
+				for i in 3:
+					entry.add_child(Look.icon("icons/star" if i < stars else "icons/star_off", 24))
+				list.add_child(entry.get_parent())
+		"critters":
+			for c in Data.CRITTERS:
+				var met: int = _st.critters[c.key]
+				var likes := "Likes %s x%d" % [Data.find(Data.DECOR, c.needs).name, c.count]
+				var entry := _entry("critters/" + c.key, c.name if met > 0 else "???", c.blurb.replace("Snek", _st.name) if met > 0 else likes + (", after dark" if c.night else ""), met > 0)
+				if met > 0:
+					entry.add_child(Look.label("x%d" % met, "title", Data.LILAC_DEEP, true))
+				list.add_child(entry.get_parent())
+		"badges":
+			for a in Data.ACHIEVEMENTS:
+				var done: bool = _st.achievements[a.key] > 0
+				var entry := _entry("icons/badge", a.name, a.blurb.replace("Snek", _st.name), done)
+				var progress := "Done" if done else "%s / %s" % [Num.short(minf(_st.stat(a.stat), a.goal)), Num.short(a.goal)]
+				entry.add_child(Look.label(progress, "small", Data.MINT_DEEP if done else Data.INK_SOFT, true))
+				list.add_child(entry.get_parent())
+
+
+func _entry(art: String, name_text: String, note: String, known: bool) -> HBoxContainer:
+	var card := Look.card(Color.WHITE if known else Color8(247, 241, 245), 16, 10, 0)
+	var line := Look.hbox(10)
+	card.add_child(line)
+	var i := Look.icon(art, 48)
+	if not known:
+		i.modulate = Color(0.45, 0.38, 0.48, 0.32)
+	line.add_child(i)
+	var words := Look.vbox(0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_child(Look.label(name_text, "body", Data.INK if known else Data.INK_SOFT, true))
+	words.add_child(Look.wrapped(note))
+	line.add_child(words)
+	return line
+
+
+func _fill_settings(body: VBoxContainer) -> void:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var list := Look.vbox(12)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(list)
+
+	var naming := Look.card(Color.WHITE, 18, 14, 0)
+	var who := Look.hbox(12)
+	who.add_child(Look.label("Name", "body", Data.INK, true))
+	var field := LineEdit.new()
+	field.text = _st.name
+	field.max_length = Data.NAME_LENGTH
+	field.select_all_on_focus = true
+	field.accessibility_name = "Your snake's name"
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.custom_minimum_size.y = 48 if Look.compact else 38
+	field.text_changed.connect(func(t: String) -> void: action.emit("name", t, 1))
+	who.add_child(field)
+	naming.add_child(who)
+	list.add_child(naming)
+
+	var feel := Look.card(Color.WHITE, 18, 14, 0)
+	var v := Look.vbox(10)
+	feel.add_child(v)
+	list.add_child(feel)
+	_slider(v, "Music", Prefs.music, func(x: float) -> void: Prefs.music = x)
+	_slider(v, "Sounds", Prefs.sound, func(x: float) -> void: Prefs.sound = x)
+	if DisplayServer.is_touchscreen_available():
+		_switch(v, "Vibration", Prefs.haptics, func(on: bool) -> void: Prefs.haptics = on)
+	_switch(v, "Reduced motion", Prefs.calm, func(on: bool) -> void: Prefs.calm = on)
+
+	var keep := Look.card(Color.WHITE, 18, 14, 0)
+	var k := Look.vbox(8)
+	keep.add_child(k)
+	list.add_child(keep)
+	k.add_child(Look.label("Backup code", "title", Data.INK, true))
+	k.add_child(Look.wrapped("Copy this code somewhere safe, or paste one to continue on this device."))
+	var code := TextEdit.new()
+	code.custom_minimum_size.y = 84
+	code.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	code.placeholder_text = "Paste a code here"
+	code.add_theme_font_size_override("font_size", Look.size("small"))
+	k.add_child(code)
+	var line := Look.hbox(8)
+	var copy := Look.button("Copy my code", Data.MINT, func() -> void:
+		action.emit("backup", "", 1)
+		code.text = backup_text
+		code.select_all()
+		DisplayServer.clipboard_set(backup_text)
+		toast("Backup code copied", Data.MINT))
+	var load_code := Look.button("Load this code", Data.SKY, func() -> void: import_requested.emit(code.text))
+	for b: Button in [copy, load_code]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(b)
+	k.add_child(line)
+
+	var over := Look.button("Start over", Color8(248, 226, 230), func() -> void: pass)
+	over.set_meta("armed", false)
+	over.pressed.connect(func() -> void:
+		if over.get_meta("armed"):
+			reset_requested.emit()
+			close_modal()
+		else:
+			over.set_meta("armed", true)
+			over.text = "Erase everything? Press again"
+			Look.paint(over, Data.PINK))
+	list.add_child(over)
+	var about := Look.wrapped("Snek Feed %s. Made with Godot Engine. Font: Fredoka." % ProjectSettings.get_setting("application/config/version"))
+	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list.add_child(about)
+	var licenses := Look.button("Licenses", Color.WHITE, func() -> void:
+		body.get_child(0).get_child(0).text = "Licenses"
+		scroll.queue_free()
+		var text := TextEdit.new()
+		text.editable = false
+		text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		text.add_theme_font_size_override("font_size", Look.size("small"))
+		text.text = "%s\n\n%s" % [Engine.get_license_text(), FileAccess.get_file_as_string("res://fonts/OFL.txt")]
+		body.add_child(text))
+	list.add_child(licenses)
+
+
+func _slider(into: VBoxContainer, text: String, value: float, on_change: Callable) -> void:
+	var line := Look.hbox(12)
+	var l := Look.label(text, "body", Data.INK, true)
+	l.custom_minimum_size.x = 80
+	line.add_child(l)
+	var s := HSlider.new()
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = value
+	s.accessibility_name = text
+	s.custom_minimum_size.y = 44 if Look.compact else 32
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.value_changed.connect(func(x: float) -> void:
+		on_change.call(x)
+		Prefs.save_all())
+	line.add_child(s)
+	into.add_child(line)
+
+
+func _switch(into: VBoxContainer, text: String, on: bool, on_change: Callable) -> void:
+	var line := Look.hbox(12)
+	line.add_child(Look.label(text, "body", Data.INK, true))
+	line.add_child(Look.spacer())
+	var b := Look.button("", Data.MINT, func() -> void: pass)
+	b.toggle_mode = true
+	b.button_pressed = on
+	b.custom_minimum_size.x = 76
+	var show_state := func(x: bool) -> void:
+		b.text = "On" if x else "Off"
+		b.accessibility_name = "%s, %s" % [text, b.text]
+		Look.paint(b, Data.MINT if x else Color8(240, 234, 246), 14, 6)
+	show_state.call(on)
+	b.toggled.connect(func(x: bool) -> void:
+		show_state.call(x)
+		on_change.call(x)
+		Prefs.save_all())
+	line.add_child(b)
+	into.add_child(line)
