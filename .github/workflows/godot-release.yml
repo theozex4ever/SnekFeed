@@ -1,0 +1,119 @@
+name: Godot release builds
+
+# Builds every platform and keeps the results as artifacts. Nothing is published:
+# uploading to itch.io and Google Play stays a deliberate, manual step (docs/godot.md).
+on:
+  workflow_dispatch:
+  push:
+    tags: ["godot-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-and-web:
+    name: Web, Linux, Windows, macOS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-godot
+      - name: Import and test
+        run: |
+          godot --headless --path godot --import
+          godot --headless --path godot -s res://tests/run.gd
+      - name: Export
+        run: |
+          mkdir -p godot/build/{web,linux,windows,macos} out
+          godot --headless --path godot --export-release Web build/web/index.html
+          godot --headless --path godot --export-release Linux build/linux/SnekFeed.x86_64
+          godot --headless --path godot --export-release Windows build/windows/SnekFeed.exe
+          godot --headless --path godot --export-release macOS build/macos/SnekFeed.zip
+          # itch.io wants index.html at the top of the archive.
+          (cd godot/build/web && zip -qr "$GITHUB_WORKSPACE/out/snekfeed-web.zip" .)
+          (cd godot/build/linux && zip -q "$GITHUB_WORKSPACE/out/snekfeed-linux.zip" SnekFeed.x86_64)
+          (cd godot/build/windows && zip -q "$GITHUB_WORKSPACE/out/snekfeed-windows.zip" SnekFeed.exe)
+          mv godot/build/macos/SnekFeed.zip out/snekfeed-macos.zip
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snekfeed-web-and-desktop
+          path: out/*.zip
+          if-no-files-found: error
+
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: ./.github/actions/setup-godot
+      - name: Point Godot at the Android SDK
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "platforms;android-36" "build-tools;36.1.0" > /dev/null
+          mkdir -p ~/.config/godot
+          {
+            echo '[gd_resource type="EditorSettings" format=3]'
+            echo
+            echo '[resource]'
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\""
+            echo "export/android/android_sdk_path = \"$ANDROID_HOME\""
+          } > ~/.config/godot/editor_settings-4.8.tres
+          # Godot insists on a debug key even for release exports; nothing shipped is signed with this one.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/unused.keystore" -alias androiddebugkey -storepass android \
+            -keypass android -keyalg RSA -validity 10 -dname "CN=Unused"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/unused.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - name: Import
+        run: |
+          mkdir -p godot/build/android
+          godot --headless --path godot --import
+      # The same key as the Python game's APK, so testers can update in place and keep their Snek.
+      - name: APK for testers
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Set the ANDROID_DEBUG_KEYSTORE_BASE64 secret (see README, Android) so every APK shares one key."
+            exit 1
+          fi
+          echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          godot --headless --path godot --export-release Android build/android/SnekFeed.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify godot/build/android/SnekFeed.apk
+      - name: App bundle for Google Play
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_RELEASE_KEYSTORE_BASE64 secret, so no Play Store bundle was built (see docs/godot.md)."
+            exit 0
+          fi
+          echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          godot --headless --path godot --install-android-build-template \
+            --export-release "Android Play" build/android/SnekFeed.aab
+          test -s godot/build/android/SnekFeed.aab
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snekfeed-android
+          path: |
+            godot/build/android/*.apk
+            godot/build/android/*.aab
+          if-no-files-found: error
