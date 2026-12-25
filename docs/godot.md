@@ -1,0 +1,100 @@
+# Snek Feed in Godot
+
+`godot/` holds version 2 of the game, made with Godot 4.8 (GDScript, Compatibility renderer). It runs in a
+browser, on Linux, Windows and macOS, and on Android in either orientation. The Python game in `snekfeed/`
+stays as the reference for the original rules.
+
+## Everyday commands
+
+Run these from the repository root with Godot 4.8 on your path.
+
+```sh
+godot --path godot                                          # play
+SNEKFEED_DEBUG=1 godot --path godot                         # play with cheat keys
+godot --headless --path godot --import                      # once after cloning, and after adding art
+godot --headless --path godot -s res://tests/run.gd         # tests, exits 1 on failure
+mkdir -p godot/build/web
+godot --headless --path godot --export-release Web build/web/index.html
+python -m http.server -d godot/build/web                    # then open http://localhost:8000
+```
+
+Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward.
+The other presets are `Linux`, `Windows`, `macOS`, `Android` and `Android Play`.
+
+A few "leaked at exit" lines after the tests are the music player being released on Godot's audio thread.
+They appear only while quitting and do not affect the result.
+
+## Layout
+
+```
+godot/
+  scripts/data.gd        every balance table: start here
+  scripts/game_state.gd  economy, shedding, collection, wishes and presents (no nodes)
+  scripts/feeding.gd     snack lifecycle (no nodes)
+  scripts/save_store.gd  saves, recovery, import from the Python game, backup codes
+  scripts/game.gd        main loop that wires everything together
+  scripts/garden.gd      the home: decor, sky, critters, present
+  scripts/snek.gd        movement, moods and drawing
+  scripts/game_ui.gd     HUD, shop, dialogs
+  art/                   SVG sources, edited directly
+  tests/                 rules, saves and whole-game tests
+  store/                 icons, banners, screenshots and store text; never bundled into the game
+```
+
+## What must stay true
+
+- **The old rules still hold.** `tests/golden.json` records the Python rules playing random sessions, and the
+  port replays them. Regenerate it with `python tools/make_godot_golden.py` only when a rule changes on purpose.
+- **Pacing.** `test_rules.gd` simulates an attentive player through every shed. One more shed should never take
+  absurdly long; the simulation prints minutes per shed.
+- **Saves.** Version 2 lives in `user://save.json`. When it does not exist, the game imports the Python game's
+  save and leaves the old file alone. The rules in [save-recovery.md](save-recovery.md) still apply.
+- **Android version code.** It starts at 200000000 because the Python APKs already use large codes, and Android
+  refuses to go backwards. Raise it by one for every upload, in both Android presets.
+
+## Regenerating files
+
+```sh
+python tools/make_godot_audio.py                                          # music and sounds, needs ffmpeg
+godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners
+godot --path godot -s res://tests/shots.gd -- /tmp/shots                  # staged screenshots
+```
+
+The last two need a real display, not `--headless`.
+
+## Releasing
+
+The **Godot release builds** workflow (run it by hand, or push a `godot-v*` tag) builds everything and stores
+the results as artifacts. It publishes nothing. Before a release, raise the version in `project.godot` and
+`export_presets.cfg`.
+
+### itch.io (first)
+
+1. Create a project, set *Kind of project* to **HTML**, and upload `snekfeed-web.zip`.
+2. Tick *This file will be played in the browser*. Viewport 1280 x 720, tick *Mobile friendly* with orientation
+   *Any*, and *Fullscreen button*. SharedArrayBuffer is not needed: the web build is single-threaded.
+3. Add the desktop zips as downloads. They are not signed by Apple or Microsoft, so macOS and Windows warn on
+   first launch.
+4. Text, cover and screenshots are in `godot/store/`.
+5. Keep the page as a draft, play it on a real phone in Chrome and Safari with sound on, then publish.
+
+### Google Play (second)
+
+1. Create the upload key once and back it up somewhere safe:
+
+   ```sh
+   keytool -genkeypair -keystore release.keystore -alias snekfeed -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+   Use the same password for the store and the key.
+2. Add the repository secrets `ANDROID_RELEASE_KEYSTORE_BASE64` (`base64 -w0 release.keystore`),
+   `ANDROID_RELEASE_KEY_ALIAS` and `ANDROID_RELEASE_KEY_PASSWORD`. The workflow then also builds
+   `SnekFeed.aab`. Until those exist it builds only the tester APK.
+3. In Play Console, create the app, upload the bundle to a closed test, and fill in the forms using
+   `godot/store/google-play.md`.
+4. Personal developer accounts created after 13 November 2023 need 12 testers opted in for 14 days in a row
+   before production opens ([Google's rule](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en)).
+
+The tester APK is signed with the same key as the Python game's debug APK, so it installs over it and brings
+that Snek along. The Play version uses another key, so moving from the tester APK to Play means uninstalling:
+copy the backup code from Settings first.
