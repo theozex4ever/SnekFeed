@@ -109,11 +109,11 @@ func test_every_table_is_consistent() -> void:
 		st.stat(a.stat)
 	eq(Data.find(Data.ACHIEVEMENTS, "menu").goal, Data.SNACKS.size(), "menu badge counts every snack")
 	eq(Data.find(Data.ACHIEVEMENTS, "crit2").goal, Data.CRITTERS.size(), "neighbor badge counts every critter")
-	eq(Data.find(Data.ACHIEVEMENTS, "shed2").goal, Data.SKINS.size() - 1, "skin badge counts every skin")
+	eq(Data.find(Data.ACHIEVEMENTS, "shed2").goal, Data.SHED_SKINS - 1, "skin badge counts every shed skin")
 
 
 func test_every_achievement_is_reachable() -> void:
-	var st := state({pets = 9999, snacks_eaten = 9999, best_level = 40, lifetime_hearts = 1e13, butterflies = 99, sheds = 9})
+	var st := state({pets = 9999, snacks_eaten = 9999, best_level = 40, lifetime_hearts = 1e13, butterflies = 99, sheds = 9, bubbles = 999, best_combo = 99})
 	for table: Dictionary in [st.eaten, st.critters, st.hats, st.decor]:
 		for key: String in table:
 			table[key] = 99
@@ -340,12 +340,64 @@ func play_to_shed(st: GameState, limit: float) -> float:
 func test_later_runs_stay_worth_playing() -> void:
 	var st := state()
 	var minutes: Array[int] = []
-	for i in Data.SKINS.size() - 1:
+	for i in Data.SHED_SKINS - 1:
 		minutes.append(int(play_to_shed(st, 6.0 * 3600.0) / 60.0))
 		if st.shed() == 0:
 			break
 	print("    minutes per shed: ", minutes, "  total ", minutes.reduce(func(a: int, b: int) -> int: return a + b))
-	eq(minutes.size(), Data.SKINS.size() - 1, "every skin is reachable")
+	eq(minutes.size(), Data.SHED_SKINS - 1, "every skin is reachable")
 	ok(minutes[0] >= 25 and minutes[0] <= 75, "first shed fits a session or two: %d" % minutes[0])
 	for m in minutes:
 		ok(m >= 15 and m <= 180, "no run is trivial or a wall: %s" % [minutes])
+
+
+# --- wardrobe & bubbles ---------------------------------------------------------------------
+
+
+func test_wardrobe_rows_have_art_and_a_way_to_get_them() -> void:
+	for i in Data.SKINS.size():
+		var skin := Data.SKINS[i]
+		var art := "res://art/heads/pixel/%s.png" if SnekFace.is_pixel(skin) else "res://art/heads/%s.svg"
+		ok(ResourceLoader.exists(art % skin.key), "head art for " + skin.key)
+		eq(skin.has("goal"), i >= Data.SHED_SKINS, skin.key + " comes from a shed or a goal")
+		if skin.get("tail", false):
+			ok(ResourceLoader.exists("res://art/tails/%s.svg" % skin.key), "tail art for " + skin.key)
+	for hat in Data.HATS:
+		ok(ResourceLoader.exists("res://art/hats/%s.svg" % hat.key), "art for " + hat.key)
+		ok(hat.has("cost") != hat.has("goal"), hat.key + " is bought or earned, never both")
+	for row: Dictionary in Data.HATS + Data.SKINS:
+		if row.has("goal"):
+			ok(Data.STAT_WORDS.has(row.stat), "words for " + row.stat)
+			ok(state().stat(row.stat) < row.goal, row.key + " starts locked")
+
+
+func test_earned_hats_are_never_for_sale() -> void:
+	var st := state({scales = 500, visits = 3})
+	ok(not st.buy_hat("teacup"), "cannot be bought")
+	eq(st.claim_hats().map(func(h: Dictionary) -> String: return h.key), ["teacup"], "earned by visiting")
+	eq([st.hats.teacup, st.claim_hats().size(), st.scales_spent], [1, 0, 0], "once, for free")
+
+
+func test_earned_skins_survive_a_save_and_need_their_goal() -> void:
+	var st := state({butterflies = 15, skin = "ghost", bubbles = 7, best_combo = 5})
+	ok("ghost" in st.unlocked_skins(), "earned without shedding")
+	var back: GameState = GameState.from_dict(st.to_dict(), 0.0).state
+	eq([back.skin, back.bubbles, back.best_combo], ["ghost", 7, 5], "kept")
+	st.butterflies = 14
+	eq(GameState.from_dict(st.to_dict(), 0.0).state.skin, "mint", "an unearned skin is taken off")
+
+
+func test_shedding_past_the_last_skin_keeps_the_outfit() -> void:
+	var st := state({sheds = 9, level = 40, skin = "rose"})
+	ok(st.shed() > 0, "shed")
+	eq(st.skin, "rose", "still wearing the favourite")
+
+
+func test_bubbles_pay_like_pets_and_a_full_show_pays_in_full() -> void:
+	var st := state({mood = 0.0})
+	near(st.pop_bubble(false, 1), 1.0, "a pop is a pet")
+	near(st.pop_bubble(true, 2), Data.BUBBLE_GOLD_PETS, "gold")
+	eq([st.bubbles, st.best_combo], [2, 2], "counted")
+	near(st.finish_bubbles(0), 0.0, "nothing popped")
+	near(st.finish_bubbles(Data.BUBBLE_FULL * 3), Data.BUBBLE_FINISH_PETS, "capped at a full show")
+	near(st.mood, Data.BUBBLE_MOOD, "a happier Snek")

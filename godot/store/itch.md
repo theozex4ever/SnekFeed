@@ -17,8 +17,9 @@ small friend you started with loops around the whole garden.
 
 - **Grow.** 9 snacks, from strawberries to comet candy, each with stars to earn in the journal.
 - **Decorate.** Ferns, glowshrooms, ponds and a cottage fill the garden and earn hearts while you're away.
-- **Shed.** Snek starts over tiny in a brand new skin, and keeps a permanent bonus. There are 10 skins to find.
-- **Dress up.** 9 hats, including a wizard hat and a frog.
+- **Shed.** Snek starts over tiny in a brand new skin, and keeps a permanent bonus. There are 18 skins to find, three of them pixel art.
+- **Dress up.** 19 hats, some earned by playing, including a rubber duck and a teacup.
+- **Bubble time.** Pop bubbles with Snek and play a tune. Nothing to lose, no timer to beat.
 - **Meet the neighbors.** 8 critters visit, some only after dark.
 - **Grant wishes.** Now and then Snek dreams of one particular snack.
 

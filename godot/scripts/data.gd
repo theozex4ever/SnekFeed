@@ -117,22 +117,38 @@ const SCALE_BONUS := 0.05
 const OFFLINE_EFFICIENCY := 0.5
 const OFFLINE_CAP_SECONDS := 8.0 * 3600.0
 
-# --- Skins: one per shed. `pattern` picks a branch in shaders/snek_body.gdshader --
+# --- Skins ----------------------------------------------------------------------------
+# The first SHED_SKINS arrive one per shed. The rest have a `stat` and `goal`, like badges.
+# `pattern` picks a branch in shaders/snek_body.gdshader. The head comes from art/heads/<key>,
+# and from art/heads/pixel/<key>.png for `pixel` skins. `rim` is the outline, `eye` the light
+# in the iris, and `glow` how much the skin shines after dark.
+
+const SHED_SKINS := 10
 
 const SKINS: Array[Dictionary] = [
-	{key = "mint", name = "Mint", body = Color8(160, 220, 180), belly = Color8(230, 248, 225), mark = Color8(118, 190, 148), pattern = 0},
-	{key = "peach", name = "Peach", body = Color8(255, 190, 160), belly = Color8(255, 236, 220), mark = Color8(240, 152, 120), pattern = 0},
-	{key = "lilac", name = "Lilac", body = Color8(200, 180, 240), belly = Color8(240, 232, 255), mark = Color8(166, 142, 220), pattern = 1},
-	{key = "sky", name = "Sky", body = Color8(160, 205, 245), belly = Color8(230, 243, 255), mark = Color8(236, 247, 255), pattern = 2},
-	{key = "butter", name = "Honeybee", body = Color8(252, 222, 128), belly = Color8(255, 248, 215), mark = Color8(190, 140, 90), pattern = 1},
-	{key = "rose", name = "Rose", body = Color8(250, 170, 195), belly = Color8(255, 230, 238), mark = Color8(255, 232, 240), pattern = 3},
-	{key = "rainbow", name = "Rainbow", body = Color8(255, 190, 200), belly = Color8(255, 250, 245), mark = Color8(255, 255, 255), pattern = 4},
-	{key = "berry", name = "Berry", body = Color8(246, 128, 146), belly = Color8(255, 214, 214), mark = Color8(255, 236, 160), pattern = 5},
-	{key = "cocoa", name = "Cocoa", body = Color8(196, 154, 132), belly = Color8(244, 224, 206), mark = Color8(150, 110, 94), pattern = 2},
-	{key = "galaxy", name = "Galaxy", body = Color8(110, 98, 176), belly = Color8(188, 170, 236), mark = Color8(255, 246, 200), pattern = 6},
+	{key = "mint", name = "Sprout", body = Color("a3e2bd"), belly = Color("eefbe6"), mark = Color("7fcfa3"), rim = Color("509770"), eye = Color("78e6aa"), pattern = 0, tail = true},
+	{key = "peach", name = "Peach", body = Color("ffc3a3"), belly = Color("fff1e2"), mark = Color("ff9f8c"), rim = Color("c0643b"), eye = Color("ffaa6e"), pattern = 0, tail = true},
+	{key = "lilac", name = "Lilac Bun", body = Color("cdb9f3"), belly = Color("f8f2ff"), mark = Color("b79ce9"), rim = Color("714daf"), eye = Color("be96ff"), pattern = 3, tail = true},
+	{key = "sky", name = "Cloudlet", body = Color("a9d6fa"), belly = Color("f6fbff"), mark = Color("ffffff"), rim = Color("4180ba"), eye = Color("6ebeff"), pattern = 11, tail = true},
+	{key = "butter", name = "Honeybee", glow = 0.3, body = Color("ffe08a"), belly = Color("fffbe2"), mark = Color("b57f55"), rim = Color("a87a2c"), eye = Color("ffc850"), pattern = 1, tail = true},
+	{key = "rose", name = "Rosebud", body = Color("ffb5cb"), belly = Color("fff3f6"), mark = Color("fff0f5"), rim = Color("c23d69"), eye = Color("ff82aa"), pattern = 3, tail = true},
+	{key = "rainbow", name = "Unicorn", body = Color("ffd3e2"), belly = Color("fffdf8"), mark = Color("ffffff"), rim = Color("c44b79"), eye = Color("8cdcff"), pattern = 4, tail = true},
+	{key = "berry", name = "Strawberry", body = Color("ff8d9b"), belly = Color("ffe1dd"), mark = Color("fff0a6"), rim = Color("bf2b42"), eye = Color("ff7878"), pattern = 5, tail = true},
+	{key = "cocoa", name = "Cocoa Bear", body = Color("cda58d"), belly = Color("fff0df"), mark = Color("a87a64"), rim = Color("845f52"), eye = Color("e6a06e"), pattern = 2, tail = true},
+	{key = "galaxy", name = "Stargazer", glow = 0.45, body = Color("8d7ddb"), belly = Color("d9cbff"), mark = Color("fff6c8"), mark2 = Color("b08cf0"), rim = Color("514090"), eye = Color("9682ff"), pattern = 6, tail = true},
+	{key = "bit", name = "8-Bit", glow = 0.4, body = Color("74de63"), light = Color("b9f58a"), dark = Color("3fb45a"), belly = Color("f3ffcf"), mark = Color("3fb45a"), rim = Color("1f5a3a"), pattern = 1, pixel = true, stat = "snacks", goal = 50},
+	{key = "calico", name = "Calico", body = Color("fff3e6"), belly = Color("ffffff"), mark = Color("ffb877"), mark2 = Color("8d6f78"), rim = Color("b98a63"), eye = Color("8cdc82"), pattern = 8, stat = "pets", goal = 1000},
+	{key = "axolotl", name = "Axolotl", body = Color("ffc2d4"), belly = Color("fff6f4"), mark = Color("ff9ab8"), rim = Color("c3436e"), eye = Color("ff82be"), pattern = 0, tail = true, stat = "bubbles", goal = 150},
+	{key = "boba", name = "Milk Tea", body = Color("e6bd94"), belly = Color("fff3e2"), mark = Color("6d4a4a"), rim = Color("a06e47"), eye = Color("dc965a"), pattern = 7, stat = "snacks", goal = 400},
+	{key = "arcade", name = "Arcade Cat", glow = 0.8, body = Color("ff66bd"), light = Color("ff9fe0"), dark = Color("c63bb0"), belly = Color("ffdcf6"), mark = Color("35e8ff"), rim = Color("371560"), pattern = 12, pixel = true, stat = "best_combo", goal = 40},
+	{key = "ghost", name = "Boo", glow = 0.85, body = Color("eeeafd"), belly = Color("ffffff"), mark = Color("d6caff"), rim = Color("8a76cc"), eye = Color("b4a0ff"), pattern = 10, tail = true, stat = "butterflies", goal = 15},
+	{key = "dragon", name = "Dragonling", body = Color("8fe0d2"), belly = Color("fff6d2"), mark = Color("ffe3a0"), rim = Color("48938a"), eye = Color("5ae6d2"), pattern = 9, tail = true, stat = "best_level", goal = 30},
+	{key = "pocket", name = "Pocket '89", body = Color("97b84a"), light = Color("b7cf5f"), dark = Color("648c3c"), belly = Color("d6e383"), mark = Color("648c3c"), rim = Color("23402c"), pattern = 5, pixel = true, tones = [Color("23402c"), Color("648c3c"), Color("97b84a"), Color("d6e383")], stat = "visits", goal = 7},
 ]
 
-# --- Hats: bought with Shimmer Scales. Spending scales never lowers their bonus ----
+# --- Hats: some cost Shimmer Scales, the rest are earned by reaching a `goal` ------------
+# Spending scales never lowers their bonus. Art is drawn in place on the head, so a new hat
+# needs only its row here and its shape in tools/make_snek_art.py.
 
 const HATS: Array[Dictionary] = [
 	{key = "bow", name = "Ribbon Bow", cost = 3},
@@ -144,7 +160,36 @@ const HATS: Array[Dictionary] = [
 	{key = "wizard", name = "Wizard Hat", cost = 46},
 	{key = "halo", name = "Halo", cost = 60},
 	{key = "crown", name = "Tiny Crown", cost = 80},
+	{key = "clover", name = "Lucky Clover", stat = "butterflies", goal = 5},
+	{key = "cake", name = "Birthday Cake", stat = "snacks", goal = 150},
+	{key = "duck", name = "Rubber Ducky", stat = "critters_met", goal = 4},
+	{key = "cowboy", name = "Yeehaw", stat = "best_level", goal = 12},
+	{key = "headphones", name = "Kitty Beats", stat = "bubbles", goal = 60},
+	{key = "shroom", name = "Toadstool", stat = "decor", goal = 40},
+	{key = "teacup", name = "Tea Time", stat = "visits", goal = 3},
+	{key = "beret", name = "Berry Beret", stat = "tasted", goal = 6},
+	{key = "star", name = "Shooting Star", stat = "bubbles", goal = 400},
+	{key = "nightcap", name = "Nightcap", stat = "sheds", goal = 2},
 ]
+
+## What each `stat` counts, for the wardrobe: "12/50 snacks".
+const STAT_WORDS := {
+	pets = "pets", snacks = "snacks", bubbles = "bubbles", best_combo = "streak", butterflies = "butterflies",
+	best_level = "level", visits = "presents", critters_met = "critters", decor = "home items", tasted = "flavors", sheds = "sheds",
+}
+
+# --- Bubble time: a short, calm game with nothing to lose ---------------------------------
+# Bubbles rise for a while and every pop plays the next note of a tune. A pop is worth a pet.
+
+const BUBBLE_UNLOCK := 2  # best level
+const BUBBLE_SECONDS := 26.0
+const BUBBLE_REST := 150.0  # while the wand refills
+const BUBBLE_GOLD_PETS := 8.0
+const BUBBLE_FINISH_PETS := 10.0
+const BUBBLE_FINISH_SECONDS := 45.0  # of idle income, for popping BUBBLE_FULL or more
+const BUBBLE_FULL := 40
+const BUBBLE_MOOD := 20.0
+const BUBBLE_STREAK_GAP := 1.6  # seconds between pops that still count as one streak
 
 # --- Visiting critters: decor invites them, tapping them gives a gift -------------
 
@@ -194,8 +239,10 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 	{key = "fly2", name = "Butterfly Whisperer", stat = "butterflies", goal = 25, blurb = "Catch 25 butterflies"},
 	{key = "crit1", name = "Good Host", stat = "critters_met", goal = 1, blurb = "Greet a visiting critter"},
 	{key = "crit2", name = "Everyone's Neighbor", stat = "critters_met", goal = 8, blurb = "Meet every critter"},
+	{key = "bub1", name = "Bubble Buddy", stat = "bubbles", goal = 25, blurb = "Pop 25 bubbles"},
+	{key = "bub2", name = "Maestro", stat = "best_combo", goal = 25, blurb = "Pop 25 bubbles in a row"},
 	{key = "shed1", name = "Fresh Start", stat = "sheds", goal = 1, blurb = "Shed for the first time"},
-	{key = "shed2", name = "New Snek, Who Dis", stat = "sheds", goal = 9, blurb = "Reveal every skin"},
+	{key = "shed2", name = "New Snek, Who Dis", stat = "sheds", goal = 9, blurb = "Reveal every shed skin"},
 	{key = "hats", name = "Hat Person", stat = "hats", goal = 5, blurb = "Own 5 hats"},
 ]
 

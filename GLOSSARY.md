@@ -58,7 +58,21 @@ _Avoid_: Daily streak, login reward
 A visiting animal attracted by a kind of decor. Greeting it earns hearts and records it in the journal.
 
 **Shimmer Scale**:
-A permanent bonus earned by shedding. Scales can also be spent on hats; spending them does not remove their heart bonus.
+A permanent bonus earned by shedding. Scales can also be spent on some hats; spending them does not remove their heart bonus.
+
+**Earned hat**, **earned skin**:
+A reward for reaching a goal, such as snacks eaten or bubbles popped. It is never for sale.
+
+**Bubble time**:
+A short game started with the bubble button. Bubbles drift up and every pop plays the next note of a tune. It cannot be lost, and the wand then needs a little while to refill.
+_Avoid_: Level, round, score attack
+
+**Streak**:
+Bubbles popped with only short pauses between them, whether by the player or by Snek.
+_Avoid_: Daily streak
+
+**Boop**:
+A pet that lands on Snek's snoot.
 
 **Journal**:
 The record of snacks eaten, critters met and badges earned. Stars and badges add a permanent heart bonus.

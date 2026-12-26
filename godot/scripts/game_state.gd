@@ -6,10 +6,10 @@ extends RefCounted
 const SAVE_VERSION := 2
 const COUNTS: Array[String] = [
 	"level", "best_level", "scales", "scales_spent", "sheds", "pets", "snacks_eaten", "butterflies",
-	"visits", "gift_day",
+	"visits", "gift_day", "bubbles", "best_combo",
 ]
 const NUMBERS: Array[String] = [
-	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at",
+	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at", "wand_ready_at",
 ]
 
 var hearts := 0.0
@@ -39,6 +39,9 @@ var achievements := {}  ## achievement key -> 1 once unlocked
 var name := "Snek"
 var visits := 0  ## daily presents opened
 var gift_day := 0  ## local day number of the last present
+var bubbles := 0  ## popped by the player or by Snek
+var best_combo := 0  ## longest bubble streak
+var wand_ready_at := 0.0  ## wall time when bubbles can fly again
 var wish := ""  ## snack Snek is craving; a passing whim, so it is not saved
 var saved_at := 0.0
 
@@ -359,6 +362,32 @@ func greet_critter(key: String) -> float:
 	return gift
 
 
+# --- bubble time ----------------------------------------------------------------------------
+
+
+## Seconds until the wand is full. Never more than one refill, even if the clock was set back.
+func wand_rest(now: float) -> float:
+	return clampf(wand_ready_at - now, 0.0, Data.BUBBLE_REST)
+
+
+## `combo` is how many bubbles this streak holds, this one included. Returns the hearts.
+func pop_bubble(golden: bool, combo: int) -> float:
+	bubbles += 1
+	best_combo = maxi(best_combo, combo)
+	var value := pet_value() * (Data.BUBBLE_GOLD_PETS if golden else 1.0)
+	earn(value)
+	return value
+
+
+## The thank-you when the last bubble is gone. It grows with the bubbles popped, up to a full show.
+func finish_bubbles(popped: int) -> float:
+	var share := minf(1.0, popped / float(Data.BUBBLE_FULL))
+	var amount := share * (passive_rate(false) * Data.BUBBLE_FINISH_SECONDS + pet_value() * Data.BUBBLE_FINISH_PETS)
+	mood = minf(Data.MOOD_MAX, mood + share * Data.BUBBLE_MOOD)
+	earn(amount)
+	return amount
+
+
 # --- daily present ---------------------------------------------------------------------
 
 
@@ -407,6 +436,9 @@ func stat(name: String) -> float:
 		"lifetime": return lifetime_hearts
 		"butterflies": return butterflies
 		"sheds": return sheds
+		"visits": return visits
+		"bubbles": return bubbles
+		"best_combo": return best_combo
 		"hats": return _total(hats)
 		"tasted": return eaten.values().filter(func(n: int) -> bool: return n > 0).size()
 		"critters_met": return critters.values().filter(func(n: int) -> bool: return n > 0).size()
@@ -424,13 +456,23 @@ func check_achievements() -> Array[Dictionary]:
 	return fresh
 
 
+## Hand over every hat whose goal is met. Returns the new ones.
+func claim_hats() -> Array[Dictionary]:
+	var fresh: Array[Dictionary] = []
+	for h in Data.HATS:
+		if h.has("goal") and hats[h.key] == 0 and stat(h.stat) >= h.goal:
+			hats[h.key] = 1
+			fresh.append(h)
+	return fresh
+
+
 func scales_free() -> int:
 	return scales - scales_spent
 
 
 func buy_hat(key: String) -> bool:
 	var row := Data.find(Data.HATS, key)
-	if row.is_empty() or hats[key] > 0 or scales_free() < row.cost:
+	if row.is_empty() or not row.has("cost") or hats[key] > 0 or scales_free() < row.cost:
 		return false
 	scales_spent += row.cost
 	hats[key] = 1
@@ -452,8 +494,10 @@ func shed_gain() -> int:
 
 func unlocked_skins() -> PackedStringArray:
 	var out: PackedStringArray = []
-	for i in mini(sheds + 1, Data.SKINS.size()):
-		out.append(Data.SKINS[i].key)
+	for i in Data.SKINS.size():
+		var row := Data.SKINS[i]
+		if i <= sheds if i < Data.SHED_SKINS else stat(row.stat) >= row.goal:
+			out.append(row.key)
 	return out
 
 
@@ -463,7 +507,8 @@ func shed() -> int:
 		return 0
 	scales += gain
 	sheds += 1
-	skin = Data.SKINS[mini(sheds, Data.SKINS.size() - 1)].key
+	if sheds < Data.SHED_SKINS:  # later sheds have nothing new to reveal, so keep the favourite
+		skin = Data.SKINS[sheds].key
 	hearts = 0.0
 	run_hearts = 0.0
 	level = 1

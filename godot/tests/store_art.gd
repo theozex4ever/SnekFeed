@@ -169,7 +169,7 @@ func _banner(file: String, size: Vector2i, sharp: float, title_at: Vector2, font
 		[o + k + Vector2(60, 260), Vector2(10, -50)],
 	], 42.0, "mint", "flower", Vector2(0.5, 0.3))
 	all.add_child(s)
-	var snacks := [["berry", Vector2(330, 160), 58, 0.2], ["cake", Vector2(120, 175), 62, -0.15],
+	var snacks := [["berry", Vector2(385, 190), 58, 0.2], ["cake", Vector2(85, 165), 62, -0.15],
 		["mochi", Vector2(465, 400) if wide else Vector2(445, 160), 56, 0.1]]
 	for n: Array in snacks:
 		all.add_child(_sprite("snacks/" + n[0], o + k + n[1], n[2], n[3]))

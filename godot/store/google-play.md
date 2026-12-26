@@ -21,10 +21,10 @@ DECORATE
 Fill the garden with ferns, glowshrooms, ponds and a cottage. The home keeps earning hearts while you're away.
 
 SHED
-Snek can shed and start over tiny in a brand new skin, with a permanent bonus. Find all 10 skins.
+Snek can shed and start over tiny in a brand new skin, with a permanent bonus. Find all 18 skins, from a unicorn to three pixel-art throwbacks.
 
 COLLECT
-Try on 9 hats, meet 8 visiting critters and fill the journal with stars and badges.
+Try on 19 hats, pop bubbles to play a tune, meet 8 visiting critters and fill the journal with stars and badges.
 
 RELAX
 Snek can't get sick, starve or leave, and no streak is ever lost. Play for a minute or an afternoon.

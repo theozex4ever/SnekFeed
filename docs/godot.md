@@ -34,9 +34,11 @@ godot/
   scripts/save_store.gd  saves, recovery, import from the Python game, backup codes
   scripts/game.gd        main loop that wires everything together
   scripts/garden.gd      the home: decor, sky, critters, present
-  scripts/snek.gd        movement, moods and drawing
+  scripts/snek.gd        movement, moods and the body
+  scripts/snek_face.gd   head, expressions and hats, for soft and pixel skins
+  scripts/bubbles.gd     bubble time
   scripts/game_ui.gd     HUD, shop, dialogs
-  art/                   SVG sources, edited directly
+  art/                   SVG sources, edited directly except heads, face, tails and hats (see below)
   tests/                 rules, saves and whole-game tests
   store/                 icons, banners, screenshots and store text; never bundled into the game
 ```
@@ -55,12 +57,27 @@ godot/
 ## Regenerating files
 
 ```sh
-python tools/make_godot_audio.py                                          # music and sounds, needs ffmpeg
+python tools/make_godot_audio.py                                          # music and sounds, needs ffmpeg and numpy
+python tools/make_snek_art.py                                             # Snek's heads, faces, tails and hats
 godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners
 godot --path godot -s res://tests/shots.gd -- /tmp/shots                  # staged screenshots
 ```
 
 The last two need a real display, not `--headless`.
+
+## Adding a hat or a skin
+
+- **Hat:** draw it in `hats()` in `tools/make_snek_art.py`, on the shared head canvas, so it needs no placement
+  code. Then add a row to `HATS` in `data.gd` with either a `cost` in scales or a `stat` and `goal` to earn it.
+  Pixel skins turn the same art into pixels on their own.
+- **Soft skin:** draw `<key>`, and if it has them `<key>_back` and `<key>_top`, in `heads()`, then add a row to
+  `SKINS`. The first `SHED_SKINS` rows are the shed rewards; everything after them needs a `stat` and `goal`.
+- **Pixel skin:** copy a file in `godot/art/heads/pixel/src/` and repaint it in Aseprite. Each frame is one tagged
+  part, in the order of `SnekFace.FRAMES`. Export with
+  `aseprite -b src/<key>.aseprite --sheet <key>.png --sheet-type horizontal` from `godot/art/heads/pixel/`.
+
+Earned rewards read statistics the save already holds, so new ones need no save changes and older players receive
+theirs at once.
 
 ## Releasing
 
