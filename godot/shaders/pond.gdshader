@@ -23,11 +23,11 @@ void fragment() {
 	vec3 w = mix(deep.rgb, water.rgb, smoothstep(0.1, 0.85, r + q.y * 0.25));
 	float n = texture(noise, q * vec2(0.35, 0.6) + vec2(t * 0.02, seed)).r;
 	float m = texture(noise, q * vec2(0.45, 0.8) - vec2(t * 0.025, seed * 0.3)).r;
-	w += 0.3 * smoothstep(0.035, 0.0, abs(n - m));
+	w += 0.3 * (1.0 - smoothstep(0.0, 0.035, abs(n - m)));
 	float d = length((q - ripple) * vec2(1.0, 1.1));
-	float ring = smoothstep(0.05, 0.0, abs(d - ripple_age * 0.45)) * smoothstep(2.0, 0.0, ripple_age);
+	float ring = (1.0 - smoothstep(0.0, 0.05, abs(d - ripple_age * 0.45))) * (1.0 - smoothstep(0.0, 2.0, ripple_age));
 	w += 0.35 * ring;
-	w = mix(w, vec3(1.0), 0.5 * smoothstep(0.24, 0.0, length((q - vec2(-0.38, -0.42)) * vec2(1.0, 2.6))));
+	w = mix(w, vec3(1.0), 0.5 * (1.0 - smoothstep(0.0, 0.24, length((q - vec2(-0.38, -0.42)) * vec2(1.0, 2.6)))));
 	w *= 1.0 - 0.16 * smoothstep(0.66, 0.85, r) * step(q.y, 0.1);
 	COLOR = vec4(mix(col, w, inner), body) * COLOR;
 }
