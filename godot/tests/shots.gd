@@ -9,6 +9,17 @@ const SCENES := {
 	"day": [Vector2i(1920, 1080), {level = 18, sheds = 1, time = 0.3}],
 	"night": [Vector2i(1920, 1080), {level = 33, sheds = 6, time = 0.8, tab = "decor", hat = "wizard"}],
 	"wardrobe": [Vector2i(1920, 1080), {level = 24, sheds = 4, time = 0.3, tab = "shed", hat = "flower"}],
+	"retro": [Vector2i(1280, 720), {level = 16, sheds = 1, time = 0.3, skin = "bit", hat = "wizard", tab = "shed", scroll = 480}],
+	"arcade": [Vector2i(1280, 720), {level = 9, sheds = 1, time = 0.3, skin = "arcade", tab = "shed", scroll = 1200}],
+	"pocket": [Vector2i(1280, 720), {level = 20, sheds = 1, time = 0.3, skin = "pocket", hat = "duck"}],
+	"bubbles": [Vector2i(1280, 720), {level = 12, sheds = 7, time = 0.3, hat = "cowboy", bubbles = true}],
+	"skin_dragon": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "dragon"}],
+	"skin_boba": [Vector2i(1280, 720), {level = 11, sheds = 1, time = 0.3, skin = "boba"}],
+	"skin_calico": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "calico"}],
+	"skin_axolotl": [Vector2i(1280, 720), {level = 7, sheds = 1, time = 0.3, skin = "axolotl"}],
+	"skin_ghost": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.8, skin = "ghost"}],
+	"skin_sky": [Vector2i(1280, 720), {level = 14, sheds = 3, time = 0.3}],
+	"skin_rose": [Vector2i(1280, 720), {level = 14, sheds = 5, time = 0.3}],
 	"journal": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
 	"badges": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "badges"}],
 	"settings": [Vector2i(1280, 720), {level = 12, sheds = 1, time = 0.3, open = "settings"}],
@@ -19,7 +30,8 @@ const SCENES := {
 	"phone_settings": [Vector2i(540, 1170), {level = 12, time = 0.3, open = "settings"}],
 	"play_1_feed": [Vector2i(1080, 1920), {level = 14, sheds = 2, time = 0.3, hat = "bow"}],
 	"play_2_night": [Vector2i(1080, 1920), {level = 33, sheds = 6, time = 0.8, hat = "wizard", tab = "decor"}],
-	"play_3_wardrobe": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, hat = "flower", tab = "shed"}],
+	"play_3_wardrobe": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, hat = "flower", tab = "shed", scroll = 440}],
+	"play_5_bubbles": [Vector2i(1080, 1920), {level = 12, sheds = 7, time = 0.3, hat = "cowboy", bubbles = true}],
 	"play_4_journal": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
 	"tablet": [Vector2i(1024, 768), {level = 26, sheds = 7, time = 0.64, hat = "chef"}],
 }
@@ -43,7 +55,21 @@ func _run() -> void:
 func _shoot(scene: String, out: String) -> void:
 	seed(scene.hash())
 	var o: Dictionary = SCENES[scene][1]
-	root.size = SCENES[scene][0]
+	# Store shots for phones are taller than most screens, and window managers shrink windows to
+	# fit. So lay the game out in a half-size window and draw it offscreen at twice the detail.
+	var wanted: Vector2i = SCENES[scene][0]
+	var tall := scene.begins_with("play_")
+	var stage: Viewport = root
+	root.size = wanted / 2 if tall else wanted
+	if tall:
+		var big := SubViewport.new()
+		big.size = wanted
+		big.size_2d_override = wanted / 2
+		big.size_2d_override_stretch = true
+		big.oversampling_override = 2.0
+		big.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(big)
+		stage = big
 	await process_frame
 	var save := "user://shots/%s.json" % scene
 	DirAccess.make_dir_recursive_absolute("user://shots")
@@ -61,7 +87,11 @@ func _shoot(scene: String, out: String) -> void:
 		st.tummy = 58.0
 		st.mood = 86.0
 		st.xp = Data.xp_needed(st.level) * 0.62
-		st.skin = Data.SKINS[mini(st.sheds, 9)].key
+		st.skin = o.get("skin", Data.SKINS[mini(st.sheds, 9)].key)
+		var skin := Data.find(Data.SKINS, st.skin)
+		if skin.has("stat"):
+			var field: String = {snacks = "snacks_eaten"}.get(skin.stat, skin.stat)
+			st.set(field, maxi(st.get(field), skin.goal))
 		for d in Data.DECOR:
 			if st.level >= d.unlock:
 				st.decor[d.key] = clampi((st.level - d.unlock) * 2 + 1, 1, 30)
@@ -84,7 +114,7 @@ func _shoot(scene: String, out: String) -> void:
 	game.save_path = save
 	game.legacy_saves.clear()
 	game.force_phone = scene.begins_with("play_")
-	root.add_child(game)
+	stage.add_child(game)
 	game.garden.time = o.get("time", 0.2)
 	if o.has("tab"):
 		game.ui._pick_tab(o.tab)
@@ -96,6 +126,10 @@ func _shoot(scene: String, out: String) -> void:
 		if i == 250 and st.level > 1 and not o.has("wish"):
 			game.garden.invite(["frog", "bunny", "duck", "hedgehog"].pick_random())
 			game.feeding.feast()
+		if i == 60 and o.has("bubbles"):
+			game._bubble_time()
+		if i == 300 and o.has("scroll"):
+			game.ui._scroll.scroll_vertical = o.scroll
 		if i == 390 and st.level > 1:
 			game.garden.snek.petted()
 			game.garden.fx.hearts(game.garden.snek.head() - Vector2(0, 16), 5)
@@ -113,7 +147,13 @@ func _shoot(scene: String, out: String) -> void:
 	for i in 30:
 		await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(out.path_join(scene + ".png"))
-	print(scene, " ", root.size, " fps ", Engine.get_frames_per_second())
+	var shot := stage.get_texture().get_image()
+	if shot.get_size() != wanted:
+		printerr("WRONG SIZE ", scene, " ", shot.get_size())
+	shot.save_png(out.path_join(scene + ".png"))
+	print(scene, " ", shot.get_size(), " fps ", Engine.get_frames_per_second())
 	game.queue_free()
+	await process_frame
+	if stage != root:
+		stage.queue_free()
 	await process_frame

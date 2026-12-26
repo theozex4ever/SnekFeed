@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 100 100" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <radialGradient id="pear" cx="32%" cy="22%" r="80%">
+      <stop offset="0" stop-color="#e1ffac"/>
+      <stop offset="1" stop-color="#73d493"/>
+    </radialGradient>
+    <linearGradient id="iris" x2="0" y2="100%">
+      <stop offset="0.5" stop-color="#38283d"/>
+      <stop offset="1" stop-color="#906078"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="23" cy="75" rx="15" ry="13" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  <g transform="translate(100 0) scale(-1 1)">
+  <ellipse cx="23" cy="75" rx="15" ry="13" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  </g>
+  <ellipse cx="50" cy="71" rx="27" ry="18" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  <ellipse cx="50" cy="76" rx="19" ry="12" fill="#fff8da"/>
+  <path d="M26 68 Q22 91 37 89 Q46 87 38 76" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  <g transform="translate(100 0) scale(-1 1)">
+  <path d="M26 68 Q22 91 37 89 Q46 87 38 76" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  </g>
+  <path d="M8 54 Q7 44 15 38 C11 14 40 11 44 29 Q50 27 56 29 C63 9 90 17 85 38 C115 79 9 88 8 54Z" fill="url(#pear)" stroke="#469467" stroke-width="2.5"/>
+  <path d="M12 56 Q20 48 35 53 Q50 57 65 53 Q81 47 89 55 C84 75 22 80 12 56" fill="#ebffd8"/>
+  <path d="M12 54 Q20 75 60 70 Q83 67 88 54 Q77 67 54 67 Q24 68 12 54" fill="#a1dfa2"/>
+  <path d="M19 34 Q19 26 26 25 M62 29 Q66 23 71 25" fill="none" stroke="#f5ffdd" stroke-width="3"/>
+  <ellipse cx="26" cy="45.8" rx="5" ry="2.8" fill="#ff9db0"/>
+  <path d="M24.5 38 q4.5 -7 9 0" fill="none" stroke="#482f41" stroke-width="3"/>
+  <ellipse cx="74" cy="45.8" rx="5" ry="2.8" fill="#ff9db0"/>
+  <path d="M66.5 38 q4.5 -7 9 0" fill="none" stroke="#482f41" stroke-width="3"/>
+  <path d="M43 45 Q50 52 57 45 C55 59 45 59 43 45Z" fill="#fc8388" stroke="#674048" stroke-width="2"/>
+  <path d="M20 24 Q-1 17 17 10 L25 16 L25 8 C48 6 49 22 20 24Z" fill="#67c3a2" stroke="#328674" stroke-width="2"/>
+  <g transform="translate(31 13)">
+  <path d="M0 -4 C4 -13 11 -5 6 -1 C15 2 8 10 3 6 C2 14 -7 11 -5 5 C-14 7 -13 -3 -7 -3 C-10 -10 -2 -11 0 -4Z" fill="#fffaf3" stroke="#cc7991" stroke-width="1.8"/>
+  <circle cx="0" cy="1" r="3.6" fill="#ffbc51"/>
+  </g>
+</svg>

@@ -2,14 +2,10 @@ class_name Snek
 extends Node2D
 ## Snek: movement, moods, and the (very important) cute rendering.
 ## Behaviour is ported from snekfeed/snek.py. The body is a MultiMesh of overlapping discs
-## shaded as one continuous tube by shaders/snek_body.gdshader; the head is drawn here.
+## shaded as one continuous tube by shaders/snek_body.gdshader; SnekFace draws the head.
 
 const MAX_DISCS := 1400
 const OUTLINE := 2.4
-const GLOW := preload("res://art/fx/glow.svg")
-const HEART := preload("res://art/icons/heart.svg")
-const EYE := Color8(62, 48, 68)
-const MOUTH := Color8(92, 66, 84)
 
 enum Mood { IDLE, WANDER, SEEK, EAT, SLEEP }
 
@@ -24,6 +20,7 @@ var night := false  ## Snek dozes off more easily after dark
 var blessed := 0.0  ## golden shimmer while a butterfly blessing lasts
 var pointer := Vector2.INF  ## where the player's cursor is, in garden space
 var curiosity := Vector2.INF  ## a butterfly or critter worth watching
+var toy := Vector2.INF  ## something to chase and bump, like a bubble
 
 var _trail: PackedVector2Array = []
 var _state_t := 1.5
@@ -31,11 +28,14 @@ var _target := Vector2.ZERO
 var _t := 0.0
 var _wiggle := 0.0
 var _happy := 0.0
+var _booped := 0.0
+var _sneeze := 0.0
 var _love := 0.0  ## heart eyes
 var _yawn := 0.0
 var _blink := 2.0
 var _tongue := 0.0
 var _tongue_cd := 3.0
+var _near_food := false
 var _chew := 0.0
 var _food := -1
 var _bulges: Array[float] = []
@@ -50,7 +50,8 @@ var _skin: Dictionary = Data.SKINS[0]
 var _shadow := Line2D.new()
 var _body := MultiMeshInstance2D.new()
 var _head := Node2D.new()
-var _hat_sprite := Sprite2D.new()
+var _tail := Sprite2D.new()
+var _pose := SnekFace.Pose.new()
 var _material := ShaderMaterial.new()
 var _buffer := PackedFloat32Array()
 
@@ -73,6 +74,7 @@ func _init() -> void:
 		curve.add_point(Vector2(i / 8.0, _taper(i / 8.0)))
 	_shadow.width_curve = curve
 	add_child(_shadow)
+	add_child(_tail)
 
 	var quad := ArrayMesh.new()
 	var arrays := []
@@ -95,18 +97,16 @@ func _init() -> void:
 
 	_head.draw.connect(_draw_head)
 	_head.z_index = 2  # nothing in the garden ever covers the face
-	_hat_sprite.z_index = 2
 	add_child(_head)
-	add_child(_hat_sprite)
 
 
 func _ready() -> void:
 	set_skin("mint")
 
 
-## Fatness along the body, 0 at the head and 1 at the tail tip.
+## Fatness along the body, 0 at the head and 1 at the tail tip: a neck, a tummy, a point.
 static func _taper(u: float) -> float:
-	return 1.0 - 0.74 * pow(u, 2.3)
+	return (0.8 + 0.2 * smoothstep(0.0, 0.2, u)) * (1.0 - 0.72 * pow(u, 2.3))
 
 
 func reset(at_level: int) -> void:
@@ -161,17 +161,29 @@ func set_area(rect: Rect2) -> void:
 
 func set_skin(key: String) -> void:
 	_skin = Data.find(Data.SKINS, key)
-	_material.set_shader_parameter("body", _skin.body)
-	_material.set_shader_parameter("belly", _skin.belly)
-	_material.set_shader_parameter("mark", _skin.mark)
-	_material.set_shader_parameter("pattern", _skin.pattern)
+	for part: String in ["body", "belly", "mark", "rim", "pattern"]:
+		_material.set_shader_parameter(part, _skin[part])
+	_material.set_shader_parameter("mark2", _skin.get("mark2", _skin.mark))
+	_material.set_shader_parameter("light", _skin.get("light", (_skin.body as Color).lerp(Color.WHITE, 0.5)))
+	_material.set_shader_parameter("dark", _skin.get("dark", (_skin.body as Color).lerp(_skin.rim, 0.45)))
+	_head.texture_filter = SnekFace.filter(_skin)
+	_tail.visible = _skin.get("tail", false)
+	if _tail.visible:
+		_tail.texture = load("res://art/tails/%s.svg" % key)
+		_tail.offset = Vector2(0.2, 0) * _tail.texture.get_width()  # the art joins at 30%
 
 
 func set_hat(key: String) -> void:
 	hat = key
-	_hat_sprite.visible = key != ""
-	if key != "":
-		_hat_sprite.texture = load("res://art/hats/%s.svg" % key)
+
+
+## How strongly this skin shines after dark, 0 to 1.
+func night_glow() -> float:
+	return _skin.get("glow", 0.0)
+
+
+func is_retro() -> bool:
+	return SnekFace.is_pixel(_skin)
 
 
 func head() -> Vector2:
@@ -182,16 +194,49 @@ func _gap() -> float:
 	return radius * 0.62
 
 
+## Babies are mostly head. The proportions even out by Lv 14, but never entirely.
+func head_radius() -> float:
+	return radius * (1.78 + 0.3 * clampf(1.0 - (level - 1) / 13.0, 0.0, 1.0))
+
+
+func face() -> Vector2:
+	return head() + _forward() * radius * 0.2
+
+
+func _forward() -> Vector2:
+	return segments[1].direction_to(segments[0]) if segments[1] != segments[0] else Vector2.RIGHT
+
+
+## Where the head may go. Ears and hats need headroom.
+func _roam() -> Rect2:
+	var side := radius * 1.7
+	return area.grow_individual(-side, -radius * 2.6, -side, -radius * 1.7)
+
+
 # --- interaction ---------------------------------------------------------------------
 
 
 ## `slack` widens the target for fingers.
 func hit(p: Vector2, slack := 0.0) -> bool:
+	if p.distance_to(face()) < head_radius() + slack:
+		return true
 	var r := radius * 1.25 + slack
 	for i in range(0, segments.size(), 2):
 		if p.distance_squared_to(segments[i]) < r * r:
 			return true
 	return false
+
+
+## Is this the snoot?
+func snoot_hit(p: Vector2, slack := 0.0) -> bool:
+	return p.distance_to(face() + Vector2(0, head_radius() * 0.2)) < head_radius() * 0.42 + slack
+
+
+func booped() -> void:
+	_booped = 0.55
+	_squash_v += 7.5
+	if state == Mood.SLEEP:
+		_go_idle(1.0)
 
 
 func petted() -> void:
@@ -225,6 +270,8 @@ func advance(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -
 	_t += dt
 	_happy = maxf(0.0, _happy - dt)
 	_love = maxf(0.0, _love - dt)
+	_booped = maxf(0.0, _booped - dt)
+	_sneeze = maxf(0.0, _sneeze - dt)
 	_yawn = maxf(0.0, _yawn - dt)
 	_state_t -= dt
 	radius = lerpf(radius, body_radius(level), 1.0 - exp(-3.0 * dt))
@@ -243,7 +290,7 @@ func advance(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -
 
 func _watch(dt: float) -> void:
 	var want := Vector2.from_angle(heading)
-	for p: Vector2 in [curiosity, pointer]:
+	for p: Vector2 in [toy, curiosity, pointer]:
 		if p.is_finite() and head().distance_to(p) < 280.0 and head().distance_to(p) > 1.0:
 			want = head().direction_to(p)
 			break
@@ -267,6 +314,11 @@ func _act(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -> v
 					best = d
 					_food = id
 					state = Mood.SEEK
+	if toy.is_finite() and state in [Mood.IDLE, Mood.WANDER, Mood.SLEEP]:
+		_go_idle(0.4)
+		_slither(toy, dt, 120.0, 4.0)
+		return
+	_near_food = state == Mood.SEEK and foods.has(_food) and head().distance_to(foods[_food]) < 130.0
 	match state:
 		Mood.SEEK:
 			if not feeding.snacks.has(_food) or not foods.has(_food):
@@ -274,7 +326,7 @@ func _act(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -> v
 			else:
 				var to: Vector2 = foods[_food]
 				var dist := head().distance_to(to)
-				if dist < radius * 1.4 + 6.0:
+				if dist < head_radius() + 8.0:
 					if feeding.claim(_food):
 						state = Mood.EAT
 						_chew = 0.0
@@ -313,7 +365,7 @@ func _go_idle(seconds: float) -> void:
 
 
 func _random_point() -> Vector2:
-	var inner := area.grow(-radius * 2.5)
+	var inner := _roam()
 	var p := inner.get_center()
 	for _i in 8:
 		p = inner.position + Vector2(randf(), randf()) * inner.size
@@ -324,9 +376,9 @@ func _random_point() -> Vector2:
 
 func _slither(target: Vector2, dt: float, speed: float, turn: float) -> void:
 	heading += clampf(angle_difference(heading, head().angle_to_point(target)), -turn * dt, turn * dt)
-	_wiggle += dt * speed / 11.0
-	var step := Vector2.from_angle(heading + sin(_wiggle) * 0.55) * speed * dt
-	var inner := area.grow(-radius * 1.3)
+	_wiggle += dt * speed / (radius * 0.95)  # long, lazy curves however big Snek gets
+	var step := Vector2.from_angle(heading + sin(_wiggle) * 0.6) * speed * dt
+	var inner := _roam()
 	segments[0] = (head() + step).clamp(inner.position, inner.end)
 
 
@@ -380,8 +432,16 @@ func _blink_and_tongue(dt: float) -> void:
 	_tongue_cd -= dt
 	_tongue = maxf(0.0, _tongue - dt)
 	if _tongue_cd <= 0.0 and state in [Mood.IDLE, Mood.WANDER, Mood.SEEK]:
-		_tongue = 0.35
+		_tongue = 0.9
 		_tongue_cd = randf_range(2.5, 6.0)
+
+
+## A tiny sneeze, when there is nothing better to do. Returns whether Snek could.
+func sneeze() -> bool:
+	if state not in [Mood.IDLE, Mood.WANDER] or _yawn > 0.0:
+		return false
+	_sneeze = 0.75
+	return true
 
 
 func wants_zzz() -> bool:
@@ -425,11 +485,21 @@ func _render() -> void:
 	var count := pts.size()
 	for i in count:  # from the neighbours on both sides, so the shine bends smoothly
 		angles.append(pts[mini(i + 1, count - 1)].angle_to_point(pts[maxi(i - 1, 0)]))
-	var lag := radius * breath + OUTLINE
+	var cell := 0.0
+	var line := OUTLINE
+	if is_retro():
+		cell = SnekFace.pixel_size(head_radius())
+		line = cell
+		for i in count:
+			var girth := maxf(2.0, roundf(radii[i] / cell))
+			radii[i] = girth * cell
+			pts[i] = (pts[i] / cell).round() * cell
+	_material.set_shader_parameter("cell", cell)
+	var lag := radius * breath + line
 	var slot := 0
 	var fill := 0
 	for s in count:
-		slot = _disc(slot, pts[s], angles[s], radii[s] + OUTLINE, dists[s], 1.0)
+		slot = _disc(slot, pts[s], angles[s], radii[s] + line, dists[s], 1.0)
 		while fill < s and dists[fill] - dists[s] >= lag:
 			slot = _disc(slot, pts[fill], angles[fill], radii[fill], dists[fill], 0.0)
 			fill += 1
@@ -441,6 +511,10 @@ func _render() -> void:
 	_material.set_shader_parameter("clock", 0.0 if Prefs.calm else _t)
 	_material.set_shader_parameter("shine", blessed)
 
+	if _tail.visible:
+		_tail.position = segments[-1]
+		_tail.rotation = segments[mini(2, n - 1) * -1].angle_to_point(segments[-1]) + (0.0 if Prefs.calm else sin(_t * 3.0) * 0.16)
+		_tail.scale = Vector2.ONE * radius * 2.1 / _tail.texture.get_width()
 	_shadow.position = Vector2(4, radius * 0.62)
 	_shadow.width = radius * 2.0
 	_shadow.points = segments
@@ -451,8 +525,9 @@ func _disc(slot: int, p: Vector2, angle: float, r: float, dist: float, outline: 
 	if slot >= MAX_DISCS:
 		return slot
 	var o := slot * 12
-	var c := cos(angle) * r
-	var s := sin(angle) * r
+	var turn := 0.0 if is_retro() else angle  # pixels never rotate
+	var c := cos(turn) * r
+	var s := sin(turn) * r
 	_buffer[o] = c
 	_buffer[o + 1] = -s
 	_buffer[o + 3] = p.x
@@ -466,120 +541,46 @@ func _disc(slot: int, p: Vector2, angle: float, r: float, dist: float, outline: 
 	return slot + 1
 
 
-func _head_color() -> Color:
-	var c: Color = _skin.body
-	if _skin.pattern == 4:
-		c = Color.WHITE.lerp(Color.from_hsv(fposmod(-(0.0 if Prefs.calm else _t) * 0.05, 1.0), 1.0, 1.0), 0.42)
-	return c.lerp(Color(1.0, 0.88, 0.5), blessed * 0.35)
-
-
 func _draw_head() -> void:
-	var body := _head_color()
-	var rim := body.darkened(0.36)
-	rim.s = minf(1.0, rim.s * 1.25)
-	var belly: Color = _skin.belly
-	var fwd := segments[1].direction_to(segments[0]) if segments[1] != segments[0] else Vector2.RIGHT
-	var side := fwd.orthogonal()
-	# Babies are mostly head. The proportions even out by Lv 14.
-	var hr := radius * (1.3 + 0.32 * clampf(1.0 - (level - 1) / 13.0, 0.0, 1.0))
-	var sq := clampf(_squash, -0.22, 0.22)
-	var c := head() + fwd * radius * 0.15
-	var dir := fwd.x
-
-	# Tongue flicks out from under the chin.
-	if _tongue > 0.0 and state != Mood.SLEEP:
-		var k := sin(_tongue / 0.35 * PI)
-		var base := c + fwd * hr * 0.8
-		var tip := base + fwd * radius * 0.95 * k
-		_head.draw_line(base, tip, Data.PINK_DEEP, 3.4, true)
-		for s: float in [-1.0, 1.0]:
-			_head.draw_line(tip, tip + (fwd * 0.6 + side * 0.55 * s) * radius * 0.36 * k, Data.PINK_DEEP, 2.6, true)
-
-	# Everything after this squashes and stretches with the spring.
-	_head.draw_set_transform(c, clampf(fwd.y, -1, 1) * 0.12 * signf(dir + 0.001), Vector2(1.0 + sq, 1.0 - sq))
-	_disc_aa(Vector2.ZERO, hr + OUTLINE, rim)
-	_disc_aa(Vector2.ZERO, hr, body)
-	var soft := belly
-	soft.a = 0.8
-	_soft(Vector2(-hr * 0.22, -hr * 0.42), hr * 0.8, soft)
-	_soft(Vector2(0, hr * 0.62), hr * 0.62, Color(belly, 0.55))
-	_soft(Vector2(-hr * 0.42, -hr * 0.58), hr * 0.26, Color(1, 1, 1, 0.9))
-
-	# Upright chibi face: always looks at you, leaning toward where Snek is going.
-	var f := fwd * hr * 0.2
-	for s: float in [-1.0, 1.0]:
-		_soft(f + Vector2(s * hr * 0.62, hr * 0.26), hr * 0.3, Color(1.0, 0.45, 0.58, 0.75))
-	var eye_r := hr * 0.34
-	for s: float in [-1.0, 1.0]:
-		var e := f + Vector2(s * hr * 0.42, -hr * 0.08)
-		if _love > 0.0 and state != Mood.EAT:
-			var beat := eye_r * (2.1 + 0.25 * sin(_t * 12.0))
-			_head.draw_texture_rect(HEART, Rect2(e - Vector2(beat, beat) * 0.5, Vector2(beat, beat)), false)
-		elif _yawn > 0.0:
-			_head.draw_line(e - Vector2(eye_r * 0.7, 0), e + Vector2(eye_r * 0.7, 0), EYE, hr * 0.11, true)
-		elif _happy > 0.0:
-			_head.draw_arc(e + Vector2(0, eye_r * 0.35), eye_r * 0.72, PI * 1.08, PI * 1.92, 14, EYE, hr * 0.12, true)
-		elif state == Mood.SLEEP:
-			_head.draw_arc(e - Vector2(0, eye_r * 0.2), eye_r * 0.66, PI * 0.12, PI * 0.88, 14, EYE, hr * 0.11, true)
-		elif _blink < 0.0:
-			_head.draw_line(e - Vector2(eye_r * 0.7, 0), e + Vector2(eye_r * 0.7, 0), EYE, hr * 0.11, true)
-		else:
-			_disc_aa(e, eye_r + 1.2, rim)
-			_disc_aa(e, eye_r, Color.WHITE)
-			var pupil := e + _look * eye_r * 0.24
-			_disc_aa(pupil, eye_r * 0.76, EYE)
-			_soft(pupil + Vector2(0, eye_r * 0.36), eye_r * 0.44, Color(0.62, 0.5, 0.8, 0.85))
-			_disc_aa(pupil + Vector2(-eye_r * 0.26, -eye_r * 0.3), eye_r * 0.27, Color.WHITE)
-			_disc_aa(pupil + Vector2(eye_r * 0.26, eye_r * 0.22), eye_r * 0.12, Color.WHITE)
-
-	var mouth := f + Vector2(0, hr * 0.4)
-	if state == Mood.EAT:
-		_disc_aa(mouth, hr * (0.12 + 0.12 * absf(sin(_chew * 18.0))), Color8(150, 72, 100))
+	var fwd := _forward()
+	_pose.lean = _pose.lean.lerp(fwd, 0.2)
+	_pose.look = _look
+	_pose.squash = clampf(_squash, -0.2, 0.2)
+	_pose.clock = 0.0 if Prefs.calm else _t
+	_pose.glow = blessed
+	_pose.lid = clampf(1.0 - absf(_blink + 0.06) / 0.07, 0.0, 1.0) if _blink < 0.02 else 0.0
+	_pose.mouth_open = 1.0
+	_pose.eyes = "open"
+	_pose.mouth = "blep" if _tongue > 0.0 else "cat"
+	if _sneeze > 0.0:
+		var ah := _sneeze > 0.3  # a - a - a ... tchi!
+		_pose.eyes = "squint"
+		_pose.mouth = "open" if ah else "chew"
+		_pose.mouth_open = 0.5 + (0.75 - _sneeze)
+	elif _booped > 0.0:
+		_pose.eyes = "squint"
+		_pose.mouth = "blep"
+	elif state == Mood.EAT:
+		_pose.eyes = "happy"
+		_pose.mouth = "open" if sin(_chew * 18.0) > 0.2 else "chew"
+		_pose.mouth_open = 0.6
+	elif _love > 0.0:
+		_pose.eyes = "love"
+		_pose.mouth = "smile"
 	elif _yawn > 0.0:
-		_disc_aa(mouth, hr * 0.27 * sin(minf(1.0, _yawn / 1.3) * PI), Color8(150, 72, 100))
-	elif state == Mood.SLEEP:
-		_disc_aa(mouth, hr * 0.07, MOUTH)
+		_pose.eyes = "squint"
+		_pose.mouth = "open"
+		_pose.mouth_open = maxf(0.25, sin(minf(1.0, _yawn / 1.3) * PI) * 1.25)
 	elif _happy > 0.0:
-		_head.draw_arc(mouth - Vector2(0, hr * 0.06), hr * 0.16, 0.0, PI, 14, MOUTH, hr * 0.08, true)
-	else:
-		for s: float in [-1.0, 1.0]:
-			_head.draw_arc(mouth + Vector2(s * hr * 0.1, -hr * 0.05), hr * 0.1, 0.1, PI - 0.1, 10, MOUTH, hr * 0.075, true)
-	_head.draw_set_transform(Vector2.ZERO)
-	if hat != "":
-		_place_hat(c, hr, sq, fwd)
-
-
-func _place_hat(c: Vector2, hr: float, sq: float, fwd: Vector2) -> void:
-	var tex := _hat_sprite.texture.get_width()
-	var tilt := clampf(fwd.x, -1, 1) * 0.12
-	var at := Vector2(0, -hr * 0.62)
-	var width := 1.75
-	match hat:
-		"bow":
-			at = Vector2(hr * 0.5, -hr * 0.66)
-			tilt += 0.35
-			width = 1.25
-		"halo":
-			at = Vector2(0, -hr * (1.05 + (0.0 if Prefs.calm else 0.06 * sin(_t * 2.6))))
-			width = 1.5
-		"flower":
-			at.y = -hr * 0.5
-			width = 2.0
-		"frog", "beanie":
-			at.y = -hr * 0.4
-			width = 2.12
-		"party", "crown":
-			width = 1.3
-			at.y = -hr * 0.74
-	_hat_sprite.offset = Vector2(0, -0.34 * tex)  # art puts the brim at 84% of its height
-	_hat_sprite.scale = Vector2.ONE * (hr * width / tex) * Vector2(1.0 + sq, 1.0 - sq)
-	_hat_sprite.rotation = tilt
-	_hat_sprite.position = c + at * Vector2(1.0 + sq, 1.0 - sq)
-
-
-func _disc_aa(at: Vector2, r: float, color: Color) -> void:
-	_head.draw_circle(at, r, color, true, -1.0, true)
-
-
-func _soft(at: Vector2, r: float, color: Color) -> void:
-	_head.draw_texture_rect(GLOW, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false, color)
+		_pose.eyes = "happy"
+		_pose.mouth = "smile"
+	elif state == Mood.SLEEP:
+		_pose.eyes = "sleep"
+		_pose.mouth = "tiny"
+	elif _near_food:
+		_pose.eyes = "star"
+		_pose.mouth = "open"
+		_pose.mouth_open = 0.85
+	elif toy.is_finite():
+		_pose.mouth = "smile"
+	SnekFace.draw(_head, _skin, hat, face(), head_radius(), _pose)

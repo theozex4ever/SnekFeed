@@ -44,6 +44,7 @@ var _list: VBoxContainer
 var _rows: Array[ShopRow] = []
 var _shed_button: Button
 var _shed_scales: Label
+var _goals: Array[Array] = []  ## [label, reward row] for everything still to earn
 var _shed_confirm := 0.0
 var _toast_queue: Array[Dictionary] = []
 var _toast: PanelContainer
@@ -51,6 +52,9 @@ var _hint: PanelContainer
 var _hint_text: Label
 var _frenzy: PanelContainer
 var _frenzy_bar: ProgressBar
+var _wand: Button
+var _streak: PanelContainer
+var _streak_text: Label
 var _modal: Control
 var _modal_kind := ""
 var _welcome := Vector2.ZERO  # seconds away, hearts earned
@@ -285,6 +289,44 @@ func _build_overlays() -> void:
 	_frenzy.add_child(line)
 	_frenzy.visible = false
 	_root.add_child(_frenzy)
+	_build_bubbles()
+
+
+## The bubble wand waits in the corner of the garden; the streak shows while bubbles fly.
+func _build_bubbles() -> void:
+	_wand = Look.round_button("icons/bubbles", func() -> void: action.emit("bubbles", "", 1), "Bubble time")
+	Look.paint(_wand, Color(1, 1, 1, 0.94), 22, 0)
+	_wand.size = _wand.custom_minimum_size * 1.25
+	_wand.custom_minimum_size = _wand.size
+	var icon: TextureRect = _wand.get_node("Icon")
+	icon.position = _wand.size * 0.14
+	icon.size = _wand.size * 0.72
+	_wand.position = Vector2(free_rect.position.x + 4.0, free_rect.end.y - _wand.size.y - 8.0)
+	_wand.visible = false
+	_root.add_child(_wand)
+
+	_streak = Look.card(Color(1, 1, 1, 0.92), 18, 10, 4)
+	_streak.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := Look.hbox(8)
+	line.add_child(Look.icon("icons/bubbles", 28))
+	_streak_text = Look.label("", "title", Data.INK, true)
+	line.add_child(_streak_text)
+	_streak.add_child(line)
+	_streak.visible = false
+	_root.add_child(_streak)
+
+
+func show_bubbles(unlocked: bool, show: Bubbles, rest: float) -> void:
+	_wand.visible = unlocked and not show.running
+	_wand.disabled = rest > 0.0
+	# The bubbles slowly come back into view. No countdown: there is nothing to hurry for.
+	(_wand.get_node("Icon") as TextureRect).modulate.a = 1.0 if rest <= 0.0 else 0.15 + 0.4 * (1.0 - rest / Data.BUBBLE_REST)
+	_wand.tooltip_text = "Bubble time" if rest <= 0.0 else "The bubble wand is refilling"
+	_wand.accessibility_name = _wand.tooltip_text
+	_streak.visible = show.running
+	if show.running:
+		_streak_text.text = str(show.count) if show.combo < 3 else "%d   streak %d" % [show.count, show.combo]
+		_float(_streak, free_rect.end.y - 14.0, 1.0)
 
 
 func _pick_tab(key: String) -> void:
@@ -308,6 +350,7 @@ func _fill_list() -> void:
 		child.queue_free()
 	_rows.clear()
 	_shed_button = null
+	_goals.clear()
 	_more = null
 	for key: String in _tabs:
 		Look.paint(_tabs[key], Data.LILAC if key == tab else Color8(240, 234, 246), 14, 6)
@@ -339,7 +382,7 @@ func _fill_wardrobe() -> void:
 	card.add_child(v)
 	v.add_child(Look.label("Shed Skin", "title", Data.INK, true))
 	v.add_child(Look.wrapped(
-		"At Lv %d Snek can shed. Snek becomes tiny and the home resets, but Snek keeps Shimmer Scales: +5%% hearts each, forever. Every shed reveals a new skin.".replace("Snek", _st.name) % _st.shed_level()))
+		"At Lv %d Snek can shed. Snek becomes tiny and the home resets, but Snek keeps Shimmer Scales: +5%% hearts each, forever.%s".replace("Snek", _st.name) % [_st.shed_level(), " Every shed reveals a new skin." if _st.sheds < Data.SHED_SKINS - 1 else ""]))
 	var have := Look.hbox(6)
 	have.add_child(Look.icon("icons/scale", 28))
 	_shed_scales = Look.label("", "body", Data.INK, true)
@@ -349,34 +392,53 @@ func _fill_wardrobe() -> void:
 	v.add_child(_shed_button)
 	_list.add_child(card)
 
-	var skins := _wardrobe_card("Skins", "")
+	var skins := _wardrobe_card("Skins", "Some arrive when %s sheds, others are earned by playing." % _st.name)
 	var unlocked := _st.unlocked_skins()
+	var worn := Data.find(Data.SKINS, _st.skin)
 	for skin in Data.SKINS:
 		var known: bool = skin.key in unlocked
-		var b := _tile_button(skin.name if known else "???", _st.skin == skin.key, known)
-		var p := SkinPreview.new()
-		p.skin = skin
-		p.known = known
-		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		b.get_child(0).add_child(p)
-		b.get_child(0).move_child(p, 0)
+		var text: String = skin.name if known else _goal_text(skin) if skin.has("goal") else "???"
+		var b := _tile_button(text, _st.skin == skin.key, known)
+		_portrait(b, skin, "", known)
+		if not known and skin.has("goal"):
+			_goals.append([b.get_child(0).get_child(1), skin])
+		b.tooltip_text = skin.name if known else "A mystery skin"
 		if known:
 			b.pressed.connect(func() -> void: action.emit("skin", skin.key, 1))
 		skins.add_child(b)
 
-	var hats := _wardrobe_card("Hats", "Spending scales never lowers their heart bonus.")
+	var hats := _wardrobe_card("Hats", "Some hats are earned by playing, others cost scales. Spending scales never lowers their heart bonus.")
 	for hat in Data.HATS:
 		var owned: bool = _st.hats[hat.key] > 0
-		var b := _tile_button(hat.name if owned else "%d scales" % hat.cost, owned and _st.hat == hat.key, owned or _st.scales_free() >= hat.cost)
+		var earned: bool = hat.has("goal")
+		var text: String = hat.name if owned else _goal_text(hat) if earned else "%d scales" % hat.cost
+		var b := _tile_button(text, owned and _st.hat == hat.key, owned or (not earned and _st.scales_free() >= hat.cost))
 		b.tooltip_text = hat.name
-		b.accessibility_name = hat.name if owned else "%s, %d scales" % [hat.name, hat.cost]
-		var i := Look.icon("hats/" + hat.key, 40)
-		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		i.modulate.a = 1.0 if owned else 0.55
-		b.get_child(0).add_child(i)
-		b.get_child(0).move_child(i, 0)
-		b.pressed.connect(func() -> void: action.emit("hat", hat.key, 1))
+		b.accessibility_name = hat.name if owned else "%s, %s" % [hat.name, text.replace("\n", " ")]
+		_portrait(b, worn, hat.key, true).modulate.a = 1.0 if owned else 0.6
+		if earned and not owned:
+			_goals.append([b.get_child(0).get_child(1), hat])
+		if owned or not earned:
+			b.pressed.connect(func() -> void: action.emit("hat", hat.key, 1))
 		hats.add_child(b)
+
+
+## How far along an earned reward is, like "12/50 snacks".
+func _goal_text(row: Dictionary) -> String:
+	return "%s/%s\n%s" % [Num.short(minf(_st.stat(row.stat), row.goal)), Num.short(row.goal), Data.STAT_WORDS[row.stat]]
+
+
+## Everything in the wardrobe is shown on Snek, because that is how it will look.
+func _portrait(tile: Button, skin: Dictionary, hat: String, known: bool) -> SkinPreview:
+	var p := SkinPreview.new()
+	p.skin = skin
+	p.hat = hat
+	p.known = known
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p.pose.look = Vector2(0.2, 0.1)
+	tile.get_child(0).add_child(p)
+	tile.get_child(0).move_child(p, 0)
+	return p
 
 
 func _wardrobe_card(title: String, note: String) -> GridContainer:
@@ -399,7 +461,7 @@ func _wardrobe_card(title: String, note: String) -> GridContainer:
 func _tile_button(text: String, chosen: bool, enabled: bool) -> Button:
 	var b := Button.new()
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
-	b.custom_minimum_size = Vector2(0, 98 if Look.compact else 90)
+	b.custom_minimum_size = Vector2(0, 142 if Look.compact else 124)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.accessibility_name = text
 	Look.paint(b, Data.LILAC if chosen else Color8(248, 244, 250) if enabled else Color8(242, 238, 244), 16, 0)
@@ -409,7 +471,9 @@ func _tile_button(text: String, chosen: bool, enabled: bool) -> Button:
 	b.add_child(v)
 	var l := Look.label(text, "tiny", Data.INK if enabled else Data.INK_SOFT, true)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.clip_text = true
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # two short lines beat one cut off
+	l.max_lines_visible = 2
+	l.add_theme_constant_override("line_spacing", -3)
 	v.add_child(l)
 	return b
 
@@ -451,7 +515,7 @@ func _process(delta: float) -> void:
 	if _tick <= 0.0:
 		refresh()
 	_float(_hint, free_rect.end.y - 14.0, 1.0)
-	_float(_frenzy, free_rect.end.y - (70.0 if _hint.visible else 14.0), 1.0)
+	_float(_frenzy, free_rect.end.y - (70.0 if _hint.visible or _streak.visible else 14.0), 1.0)
 	_next_toast()
 
 
@@ -488,6 +552,8 @@ func refresh(_force := false) -> void:
 		_more.text = "%d more surprises as %s grows" % [teasers - 2, _st.name]
 	if _shed_button:
 		_refresh_shed()
+	for goal in _goals:
+		goal[0].text = _goal_text(goal[1])
 	_refresh_hint()
 
 
@@ -531,7 +597,7 @@ func _refresh_hint() -> void:
 			text = "Home items earn hearts on their own"
 		elif _st.snacks_eaten > 0 and _st.level < 3:
 			text = "Snacks help %s grow" % _st.name
-	_hint.visible = text != ""
+	_hint.visible = text != "" and not _streak.visible
 	_hint_text.text = text
 
 

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 100 100" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <radialGradient id="sky" cx="32%" cy="22%" r="80%">
+      <stop offset="0" stop-color="#bdefff"/>
+      <stop offset="1" stop-color="#67aff3"/>
+    </radialGradient>
+    <radialGradient id="scarf" cx="32%" cy="22%" r="80%">
+      <stop offset="0" stop-color="#ffa18a"/>
+      <stop offset="1" stop-color="#fa5571"/>
+    </radialGradient>
+    <linearGradient id="iris" x2="0" y2="100%">
+      <stop offset="0.5" stop-color="#38283d"/>
+      <stop offset="1" stop-color="#906078"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="33" cy="84" rx="10" ry="5" fill="#ffb04d" stroke="#d47b37" stroke-width="2.5"/>
+  <g transform="translate(100 0) scale(-1 1)">
+  <ellipse cx="33" cy="84" rx="10" ry="5" fill="#ffb04d" stroke="#d47b37" stroke-width="2.5"/>
+  </g>
+  <path d="M29 61 Q12 66 5 57 Q4 69 12 71 Q6 77 26 78" fill="url(#sky)" stroke="#497ac0" stroke-width="2.5"/>
+  <ellipse cx="50" cy="64" rx="32" ry="22" fill="url(#sky)" stroke="#497ac0" stroke-width="2.5"/>
+  <ellipse cx="57" cy="71" rx="21" ry="14" fill="#fff9df"/>
+  <path d="M33 59 Q31 82 9 80 L15 73 L9 69 Q22 70 26 57Z" fill="url(#scarf)" stroke="#bc465e" stroke-width="2.5"/>
+  <path d="M22 51 Q12 63 31 67 Q62 77 83 63 Q87 55 80 51Z" fill="url(#scarf)" stroke="#bc465e" stroke-width="2.5"/>
+  <path d="M20 44 C19 29 29 20 41 18 Q27 7 42 8 Q49 8 55 15 Q65 4 69 12 L64 19 C81 20 90 36 88 47 C86 71 19 69 20 44Z" fill="url(#sky)" stroke="#497ac0" stroke-width="2.5"/>
+  <path d="M24 47 C30 31 46 34 55 45 Q74 24 85 47 C78 66 31 67 24 47" fill="#f1fbff"/>
+  <path d="M28 35 Q30 28 37 27" fill="none" stroke="#e1f9ff" stroke-width="3"/>
+  <ellipse cx="38" cy="51.6" rx="5" ry="2.8" fill="#ff9db0"/>
+  <path d="M36.5 45 q4.5 -7 9 0" fill="none" stroke="#482f41" stroke-width="3"/>
+  <ellipse cx="74" cy="51.6" rx="5" ry="2.8" fill="#ff9db0"/>
+  <path d="M66.5 45 q4.5 -7 9 0" fill="none" stroke="#482f41" stroke-width="3"/>
+  <path d="M49 49 Q55 42 63 49 Q56 61 49 49Z" fill="#ffbb4d" stroke="#c67b42" stroke-width="2"/>
+  <path d="M23 62 Q10 75 24 76 Q24 82 34 75 Q42 62 23 62Z" fill="url(#sky)" stroke="#497ac0" stroke-width="2"/>
+</svg>

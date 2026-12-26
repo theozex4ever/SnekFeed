@@ -1,1 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 100 100"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe6c8"/><stop offset="1" stop-color="#f0bf94"/></linearGradient><radialGradient id="g2" cx="0.38" cy="0.3" r="0.75"><stop offset="0" stop-color="#ffd9e6" stop-opacity="1"/><stop offset="1" stop-color="#d98ab4" stop-opacity="1"/></radialGradient></defs><ellipse cx="50" cy="90" rx="42" ry="6" fill="#3c5a4a" opacity="0.16"/><path d="M6 90 C10 78 30 78 60 78 C70 78 70 64 72 54 C74 44 92 44 93 58 C94 74 90 90 78 90Z" fill="url(#g1)" stroke="#cf9868" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M78 48 L74 30 M86 47 L90 30" fill="none" stroke="#e2ab7c" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="74" cy="28" r="4.6" fill="#fff" stroke="#cf9868" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="90" cy="28" r="4.6" fill="#fff" stroke="#cf9868" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="75" cy="28" r="2.6" fill="#3b2d3d"/><circle cx="91" cy="28" r="2.6" fill="#3b2d3d"/><circle cx="40" cy="56" r="28" fill="url(#g2)" stroke="#b8688f" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M40 56 m0 -4 a5 5 0 1 1 -6 7 a11 11 0 1 1 18 3 a17 17 0 1 1 5 -20" fill="none" stroke="#b8688f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M82 62 Q86 66 90 62" fill="none" stroke="#4a3b4c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><ellipse cx="80" cy="66" rx="3" ry="1.9" fill="#ff9db4" opacity="0.8"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 100 100" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <radialGradient id="shell" cx="32%" cy="22%" r="80%">
+      <stop offset="0" stop-color="#ffe3da"/>
+      <stop offset="1" stop-color="#f589a6"/>
+    </radialGradient>
+    <radialGradient id="honey" cx="32%" cy="22%" r="80%">
+      <stop offset="0" stop-color="#fff7cf"/>
+      <stop offset="1" stop-color="#ffc578"/>
+    </radialGradient>
+    <linearGradient id="iris" x2="0" y2="100%">
+      <stop offset="0.5" stop-color="#38283d"/>
+      <stop offset="1" stop-color="#906078"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="35" cy="56" rx="30" ry="31" fill="url(#shell)" stroke="#bc6183" stroke-width="2.5"/>
+  <path d="M11 69 C39 97 73 59 46 36 C26 19 4 52 22 65 C39 77 54 55 41 46 C31 39 22 52 32 56" fill="none" stroke="#c05981" stroke-width="3.6"/>
+  <path d="M12 50 Q15 37 25 34" fill="none" stroke="#fff3de" stroke-width="3"/>
+  <path d="M63 43 Q53 31 53 21 M82 44 L89 24" fill="none" stroke="#b87848" stroke-width="4"/>
+  <ellipse cx="52" cy="21" rx="5" ry="6" fill="url(#honey)" stroke="#b87848" stroke-width="2.5"/>
+  <ellipse cx="89" cy="22" rx="5" ry="6" fill="url(#honey)" stroke="#b87848" stroke-width="2.5"/>
+  <path d="M6 78 Q25 81 42 66 C31 26 92 20 96 55 Q99 72 86 76 Q90 90 70 89 L22 89 Q3 88 6 78Z" fill="url(#honey)" stroke="#bb764c" stroke-width="2.5"/>
+  <path d="M16 86 Q49 88 56 74 Q71 83 85 77 Q87 87 69 87Z" fill="#fff4d6"/>
+  <path d="M50 46 Q54 40 61 40" fill="none" stroke="#fff9de" stroke-width="3"/>
+  <ellipse cx="54" cy="64.0" rx="5" ry="2.8" fill="#ff9db0"/>
+  <ellipse cx="57" cy="57" rx="5.6" ry="6.6" fill="url(#iris)"/>
+  <circle cx="55.2" cy="54.6" r="2.15" fill="#fff"/>
+  <circle cx="59" cy="59" r="1.1" fill="#fff"/>
+  <ellipse cx="86" cy="64.0" rx="5" ry="2.8" fill="#ff9db0"/>
+  <ellipse cx="83" cy="57" rx="5.6" ry="6.6" fill="url(#iris)"/>
+  <circle cx="81.2" cy="54.6" r="2.15" fill="#fff"/>
+  <circle cx="85" cy="59" r="1.1" fill="#fff"/>
+  <path d="M67 61 q3 4.5 6 0" fill="none" stroke="#613847" stroke-width="2"/>
+  <g transform="translate(29 26)">
+  <path d="M0 -4 C4 -13 11 -5 6 -1 C15 2 8 10 3 6 C2 14 -7 11 -5 5 C-14 7 -13 -3 -7 -3 C-10 -10 -2 -11 0 -4Z" fill="#fffaf3" stroke="#cc7991" stroke-width="1.8"/>
+  <circle cx="0" cy="1" r="3.6" fill="#ffbc51"/>
+  </g>
+</svg>

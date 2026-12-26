@@ -31,6 +31,7 @@ var foods := {}  ## snack id -> Food
 var butterfly: Butterfly
 var critter: Critter
 var gift: Node2D
+var bubbles := Bubbles.new()
 
 var _ground := ColorRect.new()
 var _scatter := Node2D.new()
@@ -75,9 +76,10 @@ func _init() -> void:
 	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sway.shader = preload("res://shaders/sway.gdshader")
 	_items.y_sort_enabled = true
-	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, fx]:
+	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, bubbles, fx]:
 		add_child(node)
 	_air.z_index = 2
+	bubbles.z_index = 3
 	fx.z_index = 3
 	var bright := CanvasItemMaterial.new()  # numbers and hearts stay readable at night
 	bright.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
@@ -147,6 +149,7 @@ func fit(view: Vector2, free: Rect2) -> void:
 	if next.is_equal_approx(area) and not _slots.is_empty():
 		return
 	area = next
+	bubbles.area = area
 	snek.set_area(area.grow(-10))
 	_place_slots()
 	_scatter_plants(Rect2(_ground.position, _ground.size))
@@ -496,6 +499,9 @@ func _process(delta: float) -> void:
 			_tint.color = SKY[i - 1][1].lerp(SKY[i][1], inverse_lerp(SKY[i - 1][0], SKY[i][0], time))
 			break
 	var dark := night()
+	# Undo part of the night tint, so glowing skins shine without a light of their own.
+	var undo := Color(1.0 / _tint.color.r, 1.0 / _tint.color.g, 1.0 / _tint.color.b)
+	snek.modulate = Color.WHITE.lerp(undo, dark * snek.night_glow())
 	_fireflies.modulate.a = dark
 	_fireflies.visible = dark > 0.01
 	var now := Time.get_ticks_msec() / 1000.0

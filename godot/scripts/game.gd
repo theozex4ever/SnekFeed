@@ -22,10 +22,14 @@ var legacy_saves := SaveStore.legacy_paths()
 var _butterfly_t := randf_range(Data.BUTTERFLY_MIN_GAP * 0.5, Data.BUTTERFLY_MAX_GAP * 0.6)
 var _critter_t := randf_range(25.0, 50.0)
 var _wish_t := 20.0
+var _sneeze_t := 45.0
+var bubble_rest := 0.0  ## seconds until the bubble wand is full again
+var _skins_known: PackedStringArray = []
 var _save_t := AUTOSAVE_EVERY
 var _clock := 0.0  ## wall time of the last frame
 var _stroking := false
 var _stroke := 0.0
+var _stroke_pets := 0  ## pets in this one stroke; a purr starts on the second
 var _last_pointer := Vector2.ZERO
 var _thought := Node2D.new()
 var _thought_snack := Sprite2D.new()
@@ -43,9 +47,11 @@ func _ready() -> void:
 	ui.action.connect(_on_action)
 	ui.import_requested.connect(_import)
 	ui.reset_requested.connect(_reset)
+	garden.bubbles.popped.connect(_bubble_popped)
+	garden.bubbles.finished.connect(_bubbles_done)
 	store = SaveStore.new(save_path)
 	_clock = Time.get_unix_time_from_system()
-	_adopt(store.recover(_clock, legacy_saves))
+	var caught_up := _adopt(store.recover(_clock, legacy_saves))
 	# Evening players meet the glowshrooms first; everyone else starts in the morning.
 	var hour: int = Time.get_datetime_dict_from_system().hour
 	garden.time = 0.62 if (hour >= 20 or hour < 6) and state.best_level >= 7 else 0.06
@@ -54,6 +60,8 @@ func _ready() -> void:
 	garden.snek.reset(state.level)
 	garden.sync_decor(state.decor, state.care.bowl > 0, true)
 	_report_recovery()
+	if caught_up:
+		_save()
 
 
 func _load_font() -> Font:
@@ -61,14 +69,20 @@ func _load_font() -> Font:
 	return Look.bold
 
 
-func _adopt(st: GameState) -> void:
+## Returns whether the save had rewards waiting, which it now holds.
+func _adopt(st: GameState) -> bool:
 	state = st
+	bubble_rest = state.wand_rest(Time.get_unix_time_from_system())
+	var caught_up := state.claim_hats().size() + state.check_achievements().size() > 0
 	feeding = Feeding.new(state)
 	ui.bind(state, feeding)
 	garden.snek.set_level(state.level)
 	garden.snek.set_skin(state.skin)
 	garden.snek.set_hat(state.hat)
+	Sfx.retro = garden.snek.is_retro()
+	_skins_known = state.unlocked_skins()
 	garden.sync_foods(feeding, feeding.land)
+	return caught_up
 
 
 func _report_recovery() -> void:
@@ -84,8 +98,6 @@ func _report_recovery() -> void:
 	if store.imported:
 		ui.toast("%s moved in with all your progress!" % state.name, Data.BUTTER)
 	_welcome(store.away, store.earned)
-	if state.check_achievements().size() > 0:  # an imported save earns its badges quietly
-		_save()
 
 
 func _welcome(away: float, earned: float) -> void:
@@ -150,9 +162,22 @@ func _process(delta: float) -> void:
 		snek.curiosity = garden.butterfly.position
 	elif garden.critter:
 		snek.curiosity = garden.critter.position
+	garden.bubbles.paused = ui.modal_open()
+	snek.toy = garden.bubbles.nearest(snek.face()) if garden.bubbles.running and not garden.bubbles.paused else Vector2.INF
 	snek.advance(dt, feeding, garden.food_positions(), state.tummy > Data.TUMMY_MAX * 0.85)
+	if garden.bubbles.running and not garden.bubbles.paused:
+		garden.bubbles.touch(snek.face(), snek.head_radius() * 0.8, true)
+	bubble_rest = maxf(0.0, bubble_rest - dt)
+	ui.show_bubbles(state.best_level >= Data.BUBBLE_UNLOCK, garden.bubbles, bubble_rest)
+	Sfx.night = garden.night()
+	Sfx.hush = 1.0 if garden.bubbles.running else 0.0
 	if snek.wants_zzz():
-		garden.fx.zzz(snek.head() + Vector2(14, -30))
+		garden.fx.zzz(snek.face() + Vector2(0.9, -0.9) * snek.head_radius())
+	_sneeze_t -= dt
+	if _sneeze_t <= 0.0:
+		_sneeze_t = randf_range(70.0, 160.0)
+		if snek.sneeze():
+			Sfx.play("sneeze")
 	_update_thought()
 
 	_butterfly_t -= dt
@@ -172,7 +197,7 @@ func _process(delta: float) -> void:
 		state.make_wish(randf())
 	snek.night = garden.night() > 0.5
 	if state.mood > 80.0 and snek.state in [Snek.Mood.IDLE, Snek.Mood.WANDER] and randf() < dt * 0.16:
-		garden.fx.hum(snek.head() + Vector2(24, -34))
+		garden.fx.hum(snek.face() + Vector2(0.9, -1.1) * snek.head_radius())
 
 	_save_t -= dt
 	if _save_t <= 0.0:
@@ -203,7 +228,7 @@ func _notification(what: int) -> void:
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-			_stroking = false
+			_stop_stroking()
 			garden.snek.pointer = Vector2.INF
 			_save()  # the system may close us without another word
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -239,12 +264,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed:
 			_press(_to_garden(event.position))
 		else:
-			_stroking = false
+			_stop_stroking()
 			if DisplayServer.is_touchscreen_available():
 				garden.snek.pointer = Vector2.INF  # a lifted finger isn't anywhere
 	elif event is InputEventMouseMotion:
 		var p := _to_garden(event.position)
 		garden.snek.pointer = p
+		if garden.bubbles.running and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			garden.bubbles.touch(p, _slack())  # swiping through bubbles pops them all
 		if _stroking and garden.snek.hit(p, _slack()):
 			_stroke += p.distance_to(_last_pointer)
 			if _stroke >= STROKE_DISTANCE:
@@ -257,6 +284,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_M: _on_action("mute", "", 1)
 			KEY_J: ui.open_journal()
+			KEY_B when not debug: _on_action("bubbles", "", 1)
 			KEY_H when debug: state.earn(maxf(1000.0, state.hearts * 9.0))
 			KEY_L when debug: _level_up(state.gain_xp(Data.xp_needed(state.level) - state.xp))
 			KEY_B when debug: garden.summon_butterfly()
@@ -272,30 +300,51 @@ func _slack() -> float:
 	return FINGER_SLACK if DisplayServer.is_touchscreen_available() else 0.0
 
 
+func _stop_stroking() -> void:
+	_stroking = false
+	Sfx.purring = false
+
+
 func _press(p: Vector2) -> void:
-	if garden.butterfly and garden.butterfly.hit(p, _slack()):
+	if garden.bubbles.running and garden.bubbles.touch(p, _slack() + 4.0):
+		pass
+	elif garden.butterfly and garden.butterfly.hit(p, _slack()):
 		_catch_butterfly()
 	elif garden.gift_hit(p, _slack()):
 		_open_gift()
 	elif garden.critter and garden.critter.hit(p, _slack()):
 		_greet()
 	elif garden.snek.hit(p, _slack()):
-		_pet(p)
 		_stroking = true
 		_stroke = 0.0
+		_stroke_pets = 0
+		if garden.snek.snoot_hit(p):
+			_boop(p)
+		else:
+			_pet(p)
 		_last_pointer = p
 
 
 # --- events ------------------------------------------------------------------------------------------
 
 
-func _pet(p: Vector2) -> void:
+## A pet, but on the snoot.
+func _boop(p: Vector2) -> void:
+	_pet(p, "boop")
+	garden.snek.booped()
+	garden.fx.popup(garden.snek.face() - Vector2(0, garden.snek.head_radius() * 1.5), "boop!", Data.LILAC_DEEP, 26)
+
+
+func _pet(p: Vector2, sound := "pet") -> void:
 	var value := state.pet()
 	garden.snek.petted()
 	garden.fx.hearts(p - Vector2(0, 10), 3)
 	garden.fx.popup(p - Vector2(0, 30), "+" + Num.short(value))
 	ui.punch_hearts()
-	Sfx.play("pet")
+	Sfx.play(sound)
+	if _stroking and _stroke_pets >= 1:
+		Sfx.purring = true
+	_stroke_pets += 1
 	Prefs.buzz(12)
 	if state.pets % 10 == 0:
 		_check_badges()
@@ -379,6 +428,7 @@ func _open_gift() -> void:
 	ui.toast("Present no. %d: %s hearts%s" % [state.visits, Num.short(inside.hearts), also], Data.BUTTER, "fx/gift")
 	Sfx.play("badge")
 	Prefs.buzz(30)
+	_check_badges()
 	_save()
 
 
@@ -397,7 +447,73 @@ func _greet() -> void:
 	_check_badges()
 
 
+func _bubble_time() -> bool:
+	if ui.modal_open() or garden.bubbles.running or bubble_rest > 0.0 or state.best_level < Data.BUBBLE_UNLOCK:
+		return false
+	bubble_rest = Data.BUBBLE_REST
+	state.wand_ready_at = Time.get_unix_time_from_system() + bubble_rest
+	_save()  # restarting must not refill the wand
+	garden.bubbles.start()
+	Sfx.play("blow")
+	ui.toast("Bubble time! Pop them to play a tune", Data.SKY, "icons/bubbles")
+	return true
+
+
+func _bubble_popped(at: Vector2, golden: bool, combo: int, by_snek: bool) -> void:
+	var value := state.pop_bubble(golden, combo)
+	Sfx.play("pop", garden.bubbles.pitch())
+	garden.fx.sparkles(at, 12 if golden else 4, Data.BUTTER if golden else Data.WHITE, 60)
+	garden.fx.hum(at)  # a note, not a number: this is a song, and Snek is the thing to look at
+	if golden:
+		Sfx.play("chime")
+		garden.fx.popup(at, "+" + Num.short(value), Data.PINK_DEEP, 28)
+		garden.fx.ring(at, Data.BUTTER, 80)
+		Prefs.buzz(20)
+	else:
+		Prefs.buzz(8)
+	if by_snek:
+		garden.snek.petted()
+	if combo % 10 == 0:
+		garden.fx.popup(at - Vector2(0, 34), "%d in a row!" % combo, Data.LILAC_DEEP, 30)
+		garden.fx.hearts(garden.snek.face(), 6)
+	ui.punch_hearts()
+
+
+func _bubbles_done(count: int) -> void:
+	if count > 0:
+		var amount := state.finish_bubbles(count)
+		var at := garden.snek.face()
+		garden.snek.adore()
+		garden.fx.hearts(at, 14)
+		garden.fx.ring(at, Data.SKY, 130)
+		garden.fx.popup(at - Vector2(0, 60), "+" + Num.short(amount), Data.PINK_DEEP, 32)
+		ui.toast("%d bubbles! +%s hearts" % [count, Num.short(amount)], Data.SKY, "icons/bubbles")
+		Sfx.play("finale")
+	_check_badges()
+	_save()
+
+
+## Earned hats and skins arrive with the badges.
+func _check_wardrobe() -> void:
+	var fresh := state.claim_hats()
+	for hat in fresh:
+		ui.toast("New hat: %s!" % hat.name, Data.LILAC, "hats/" + hat.key)
+	var skins := state.unlocked_skins()
+	for key in skins:
+		if key not in _skins_known:
+			var row := Data.find(Data.SKINS, key)
+			ui.toast("New skin: %s!" % row.name, Data.LILAC, "icons/scale")
+			fresh.append(row)
+	_skins_known = skins
+	if not fresh.is_empty():
+		Sfx.play("hat")
+		garden.fx.sparkles(garden.snek.face(), 20, Data.LILAC, 70)
+		if ui.tab == "shed":
+			ui.rebuild_list()
+
+
 func _check_badges() -> void:
+	_check_wardrobe()
 	for a in state.check_achievements():
 		ui.toast("%s: +2%% hearts" % a.name, Data.BUTTER, "icons/badge")
 		Sfx.play("badge")
@@ -408,6 +524,8 @@ func _on_action(kind: String, key: String, count: int) -> void:
 	match kind:
 		"mute":
 			Sfx.muted = not Sfx.muted
+		"bubbles":
+			done = _bubble_time()
 		"backup":
 			state.saved_at = Time.get_unix_time_from_system()
 			ui.backup_text = SaveStore.export_text(state)
@@ -443,14 +561,13 @@ func _on_action(kind: String, key: String, count: int) -> void:
 				state.skin = key
 				_dress()
 		"hat":
-			if state.hats[key] > 0:
+			if state.hats.get(key, 0) > 0:
 				state.hat = "" if state.hat == key else key
 				_dress()
 			else:
 				done = state.buy_hat(key)
 				if done:
 					_dress()
-					Sfx.play("badge")
 					_check_badges()
 					_save()
 		"shed":
@@ -466,8 +583,9 @@ func _dress() -> void:
 	garden.snek.set_skin(state.skin)
 	garden.snek.set_hat(state.hat)
 	garden.snek.celebrate()
-	garden.fx.sparkles(garden.snek.head(), 14, Data.LILAC)
-	Sfx.play("tap")
+	garden.fx.sparkles(garden.snek.face(), 18, Data.LILAC, 60)
+	Sfx.retro = garden.snek.is_retro()
+	Sfx.play("hat")
 	ui.rebuild_list()
 
 
@@ -482,10 +600,14 @@ func _shed() -> void:
 	garden.fx.ring(snek.head(), Data.LILAC, 200)
 	snek.reset(state.level)
 	snek.set_skin(state.skin)
+	Sfx.retro = snek.is_retro()
+	_skins_known = state.unlocked_skins()  # the toast below announces the new one
+	garden.bubbles.stop()
 	snek.celebrate()
 	garden.sync_decor(state.decor, false)
 	garden.remove_critter()
-	ui.toast("%s has a brand new skin! +%d Shimmer Scales" % [state.name, gain], Data.BUTTER, "icons/scale")
+	var news := "%s has a brand new skin! +%d Shimmer Scales" if state.sheds < Data.SHED_SKINS else "%s feels brand new! +%d Shimmer Scales"
+	ui.toast(news % [state.name, gain], Data.BUTTER, "icons/scale")
 	Sfx.play("shed")
 	Prefs.buzz(60)
 	_check_badges()
@@ -515,6 +637,7 @@ func _replace(st: GameState) -> void:
 	garden.remove_butterfly()
 	garden.remove_critter()
 	garden.remove_gift()
+	garden.bubbles.stop()
 	_adopt(st)
 	garden.snek.reset(st.level)
 	garden.sync_decor(st.decor, st.care.bowl > 0, true)
@@ -553,7 +676,8 @@ func _update_thought() -> void:
 	var tex: Texture2D = load("res://art/snacks/%s.svg" % (state.wish if craving else state.best_snack()))
 	_thought_snack.texture = tex
 	_thought_snack.scale = Vector2.ONE * 32.0 / tex.get_width()
-	var at := garden.snek.head() + Vector2(38, -60)
+	var side := garden.snek.head_radius() * 1.35
+	var at := garden.snek.face() + Vector2(side, -side * 1.4)
 	if at.x > garden.area.size.x - 30.0:
-		at.x -= 76.0
+		at.x -= side * 2.0
 	_thought.position = at.clamp(Vector2(30, 30), garden.area.size - Vector2(30, 30))

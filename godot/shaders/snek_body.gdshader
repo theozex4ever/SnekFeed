@@ -3,11 +3,19 @@ shader_type canvas_item;
 // body, so UV.x runs along Snek and UV.y across. That keeps patterns and light continuous.
 // INSTANCE_CUSTOM: x = distance from the head in radii, y = 1 for outline discs,
 // z = tailward angle / TAU, w = radius in pixels.
+//
+// With `cell` set, Snek is pixel art: quads arrive unrotated and snapped to a grid of that
+// size, so every overlapping disc agrees on where the pixels are.
 
 uniform vec4 body : source_color = vec4(0.63, 0.86, 0.7, 1.0);
+uniform vec4 light : source_color = vec4(0.8, 0.95, 0.85, 1.0);
+uniform vec4 dark : source_color = vec4(0.5, 0.74, 0.6, 1.0);
 uniform vec4 belly : source_color = vec4(0.9, 0.97, 0.88, 1.0);
 uniform vec4 mark : source_color = vec4(0.46, 0.74, 0.58, 1.0);
+uniform vec4 mark2 : source_color = vec4(0.46, 0.74, 0.58, 1.0);
+uniform vec4 rim : source_color = vec4(0.32, 0.6, 0.44, 1.0);
 uniform int pattern = 0;
+uniform float cell = 0.0;
 uniform float shine = 0.0;  // 0..1 golden glow while hearts are blessed
 uniform float clock = 0.0;
 
@@ -30,58 +38,97 @@ float heart(vec2 p) {
 	p.y = -p.y * 1.1 + 0.35;
 	float a = atan(p.x, p.y) / PI;
 	float d = (13.0 * a - 22.0 * a * a + 10.0 * a * a * a) / (6.0 - 5.0 * a);
-	return smoothstep(0.08, -0.08, length(p) - d);
+	return 1.0 - smoothstep(-0.08, 0.08, length(p) - d);
+}
+
+// Round marks at random places, `keep` of the cells filled. Returns the mark and its hash.
+vec2 dots(vec2 g, float keep, float size) {
+	vec2 id = floor(g);
+	vec2 o = fract(g) - 0.5 - (vec2(hash(id + 3.0), hash(id + 7.0)) - 0.5) * 0.45;
+	return vec2(step(1.0 - keep, hash(id)) * (1.0 - smoothstep(size * 0.75, size, length(o))), hash(id + 11.0));
 }
 
 void fragment() {
+	float a = info.z * TAU;
+	vec2 along_dir = vec2(cos(a), sin(a));
+	vec2 across_dir = vec2(-along_dir.y, along_dir.x);
 	vec2 q = UV * 2.0 - 1.0;
-	float r = length(q);
-	float px = 1.0 / max(info.w, 1.0);
-	float alpha = 1.0 - smoothstep(1.0 - 1.5 * px, 1.0, r);
+	float alpha;
+	if (cell > 0.0) {
+		float n = max(1.0, round(2.0 * info.w / cell));
+		vec2 s = (floor(UV * n) + 0.5) / n * 2.0 - 1.0;
+		alpha = step(length(s), 1.0);
+		q = vec2(dot(s, along_dir), dot(s, across_dir));
+	} else {
+		alpha = 1.0 - smoothstep(1.0 - 1.5 / max(info.w, 1.0), 1.0, length(q));
+	}
 
 	float along = info.x + q.x;
 	vec3 col = body.rgb;
-	float marks = 0.0;
-	if (pattern == 0) {  // staggered spots
-		float cell = floor(along / 1.9);
-		vec2 c = vec2(fract(along / 1.9) - 0.5, q.y - (mod(cell, 2.0) * 2.0 - 1.0) * 0.42);
-		marks = 1.0 - smoothstep(0.26, 0.32, length(c * vec2(1.9, 1.0)));
+	vec4 paint = vec4(mark.rgb, 0.0);
+	if (pattern == 0) {  // big and little freckles
+		vec2 d = dots(vec2(along * 0.62, q.y * 1.15 + 0.5), 0.8, 0.27);
+		paint.a = d.x * 0.85;
 	} else if (pattern == 1) {  // soft bands
-		marks = smoothstep(0.1, 0.3, sin(along * 1.9) - 0.25);
-	} else if (pattern == 2) {  // a stripe down the back
-		marks = 1.0 - smoothstep(0.16, 0.24, abs(q.y + 0.08 + sin(along * 1.6) * 0.1));
+		paint.a = smoothstep(0.1, 0.3, sin(along * 1.7) - 0.25);
+	} else if (pattern == 2) {  // a wavy stripe down the back
+		paint.a = 1.0 - smoothstep(0.2, 0.28, abs(q.y + sin(along * 1.4) * 0.12));
 	} else if (pattern == 3) {  // hearts
 		vec2 c = vec2(fract(along / 2.6) - 0.5, q.y);
-		marks = heart(vec2(c.y * 1.9, -c.x * 4.6));
+		paint.a = heart(vec2(c.y * 1.7, -c.x * 4.2));
 	} else if (pattern == 4) {  // rainbow
-		col = mix(vec3(1.0), hue(along * 0.028 - clock * 0.05), 0.42);
+		col = mix(vec3(1.0), hue(along * 0.028 - clock * 0.05), 0.36);
 	} else if (pattern == 5) {  // seeds
-		vec2 g = vec2(along * 1.15, q.y * 2.1);
+		vec2 g = vec2(along * 0.95, q.y * 1.7);
 		g.x += 0.5 * mod(floor(g.y), 2.0);
-		marks = 1.0 - smoothstep(0.12, 0.19, length((fract(g) - 0.5) * vec2(0.65, 1.0)));
-	} else {  // galaxy
-		col = mix(body.rgb, vec3(0.62, 0.45, 0.78), 0.5 + 0.5 * sin(along * 0.8 + q.y * 2.0));
-		vec2 g = vec2(along * 1.7, q.y * 2.6);
-		vec2 id = floor(g);
-		float tw = 0.6 + 0.4 * sin(clock * 2.0 + hash(id) * 40.0);
-		vec2 o = fract(g) - 0.5 - (vec2(hash(id + 3.0), hash(id + 7.0)) - 0.5) * 0.5;
-		marks = step(0.45, hash(id)) * tw * (1.0 - smoothstep(0.04, 0.17, length(o)));
+		paint.a = 1.0 - smoothstep(0.13, 0.19, length((fract(g) - 0.5) * vec2(0.6, 1.0)));
+	} else if (pattern == 6) {  // galaxy
+		col = mix(body.rgb, mark2.rgb, 0.5 + 0.5 * sin(along * 0.7 + q.y * 2.0));
+		vec2 d = dots(vec2(along * 1.5, q.y * 2.2), 0.55, 0.19);
+		paint.a = d.x * (0.6 + 0.4 * sin(clock * 2.0 + d.y * 40.0));
+	} else if (pattern == 7) {  // milk foam and tapioca pearls
+		float foam = q.y * sign(-across_dir.y + 0.001);
+		col = mix(col, belly.rgb, smoothstep(0.32, 0.42, foam + sin(along * 1.9) * 0.1));
+		paint.a = dots(vec2(along * 1.15, q.y * 1.5 + 0.5), 0.5, 0.3).x;
+	} else if (pattern == 8) {  // calico patches
+		float n = sin(along * 0.55) + 0.7 * sin(along * 0.93 + q.y * 1.6 + 1.3) + 0.35 * sin(q.y * 3.0 - along * 1.7);
+		paint = n > 0.0 ? vec4(mark.rgb, smoothstep(0.55, 0.66, n)) : vec4(mark2.rgb, smoothstep(0.7, 0.81, -n));
+	} else if (pattern == 9) {  // little scales with golden tips
+		vec2 g = vec2(along * 1.25, q.y * 1.9 + 0.5);
+		g.y += 0.5 * mod(floor(g.x), 2.0);
+		vec2 f = vec2(fract(g.x), fract(g.y) - 0.5);
+		float edge = f.x + f.y * f.y * 2.4;
+		paint.a = smoothstep(0.5, 0.62, edge) * (1.0 - smoothstep(0.78, 0.9, edge)) * 0.8;
+	} else if (pattern == 10) {  // moonlit mist
+		col = mix(col, mark.rgb, 0.5 + 0.5 * sin(along * 0.5 - clock * 0.8 + q.y));
+	} else if (pattern == 11) {  // clouds
+		float n = sin(along * 0.8) * 0.5 + sin(along * 2.1 + 1.0) * 0.28 + sin(along * 3.7) * 0.12;
+		paint.a = smoothstep(0.02, 0.2, n - abs(q.y) * 0.7 + 0.14) * 0.9;
+	} else {  // checks, for the arcade
+		paint.a = step(0.0, sin(along * 2.0) * sin(q.y * 5.0));
 	}
-	col = mix(col, mark.rgb, marks);
+	col = mix(col, paint.rgb, paint.a);
 
 	// Light the cylinder from above and slightly left, whatever way this part is pointing.
-	float a = info.z * TAU;
-	vec2 across = vec2(-sin(a), cos(a));
-	float lit = dot(across * q.y, normalize(vec2(-0.35, -1.0)));
-	float height = sqrt(max(0.0, 1.0 - q.y * q.y));
-	col = mix(col, belly.rgb, 0.62 * smoothstep(0.1, 0.75, lit) * smoothstep(0.0, 0.5, height));
-	col *= 1.0 - 0.2 * smoothstep(0.15, 1.0, -lit);
-	col += 0.32 * smoothstep(0.17, 0.0, abs(lit - 0.52)) * (0.75 + 0.25 * sin(along * 1.3));
+	float lit = dot(across_dir * q.y, normalize(vec2(-0.35, -1.0)));
+	if (cell > 0.0) {
+		if (lit > 0.42) {
+			col = mix(col, light.rgb, 0.8);
+		} else if (lit < -0.42) {
+			col = mix(col, dark.rgb, 0.8);
+		}
+	} else {
+		col = mix(col, light.rgb, 0.62 * smoothstep(-0.15, 0.7, lit) * (1.0 - 0.6 * paint.a));
+		col = mix(col, belly.rgb, 0.7 * (1.0 - smoothstep(-0.62, -0.38, lit)));
+		col = mix(col, dark.rgb, 0.55 * (1.0 - smoothstep(-1.0, -0.55, lit)));
+		// A plush sheen rather than a wet one.
+		col += 0.13 * (1.0 - smoothstep(0.0, 0.24, abs(lit - 0.56)));
+	}
 	col = mix(col, vec3(1.0, 0.86, 0.45), shine * (0.25 + 0.2 * sin(along * 0.9 - clock * 6.0)));
 
-	vec3 outline = body.rgb * 0.62;
+	vec3 outline = rim.rgb;
 	if (pattern == 4) {
-		outline = col * 0.66;
+		outline = mix(col * 0.72, rim.rgb, 0.35);
 	}
 	COLOR = vec4(mix(col, outline, info.y), alpha) * COLOR;
 }

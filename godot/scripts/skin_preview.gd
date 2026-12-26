@@ -1,45 +1,46 @@
 class_name SkinPreview
 extends Control
-## A tiny Snek in one skin, for the wardrobe.
+## Snek's portrait in one skin and hat, for the wardrobe.
 
-const EYE := Color8(62, 48, 68)
+const BUDGET_US := 4000  ## loading time all portraits together may take per frame
+
+static var _frame := -1
+static var _spent := 0
 
 var skin: Dictionary
+var hat := ""
 var known := true
+var pose := SnekFace.Pose.new()
+
+var _ready_to_draw := false
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func _draw() -> void:
-	var u := minf(size.x, size.y) / 60.0
-	var mid := size * 0.5
-	if not known:
-		draw_circle(mid, 22 * u, Color8(234, 228, 238), true, -1, true)
-		draw_string(Look.bold, mid + Vector2(-6, 9) * u, "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(26 * u), Data.INK_SOFT)
+## A whole wardrobe at once would freeze the game for a moment, so portraits take turns.
+func _process(_delta: float) -> void:
+	if Engine.get_process_frames() != _frame:
+		_frame = Engine.get_process_frames()
+		_spent = 0
+	if _spent >= BUDGET_US:
 		return
-	for outline: bool in [true, false]:
-		for i in range(22, -1, -1):
-			var at := mid + Vector2(14 - i * 1.55, 4 + sin(i * 0.36) * 7.0) * u
-			var r := (8.0 - 5.2 * pow(i / 22.0, 2.0)) * u
-			var c := _color(i)
-			if outline:
-				draw_circle(at, r + 1.6 * u, c.darkened(0.36), true, -1, true)
-			else:
-				if i % 5 == 3 and skin.pattern != 4:
-					c = skin.mark
-				draw_circle(at, r, c, true, -1, true)
-	var head := mid + Vector2(15, 0) * u
-	draw_circle(head, 12.4 * u, _color(0).darkened(0.36), true, -1, true)
-	draw_circle(head, 11 * u, _color(0), true, -1, true)
-	for s: float in [-1.0, 1.0]:
-		draw_circle(head + Vector2(s * 4.4, -1) * u, 3.1 * u, EYE, true, -1, true)
-		draw_circle(head + Vector2(s * 4.4 - 1, -2.2) * u, 1.1 * u, Color.WHITE, true, -1, true)
-		draw_circle(head + Vector2(s * 7.0, 3.6) * u, 1.7 * u, Color(1, 0.5, 0.6, 0.6), true, -1, true)
+	var from := Time.get_ticks_usec()
+	SnekFace.warm(skin, hat)
+	_spent += Time.get_ticks_usec() - from
+	_ready_to_draw = true
+	set_process(false)
+	queue_redraw()
 
 
-func _color(i: int) -> Color:
-	if skin.pattern == 4:
-		return Color.WHITE.lerp(Color.from_hsv(i / 24.0, 1.0, 1.0), 0.45)
-	return skin.body
+func _draw() -> void:
+	if not _ready_to_draw:
+		return
+	texture_filter = SnekFace.filter(skin)
+	# Toppers and tall hats need more room above than chins do below.
+	var r := minf(size.y / 3.35, size.x / 3.3)
+	var mid := Vector2(size.x * 0.5, size.y * 0.66)
+	SnekFace.draw(self, skin, hat, mid, r, pose)
+	if not known:
+		modulate = Color(0.42, 0.36, 0.48, 0.3)
