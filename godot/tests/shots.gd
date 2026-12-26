@@ -1,6 +1,7 @@
 extends SceneTree
 ## Staged screenshots for store pages and for checking layouts by eye. Needs a real renderer:
 ##   godot --path godot -s res://tests/shots.gd -- <output folder> [scene name ...]
+## Exits 1 on an unknown scene, a wrong size, a script error or an image that cannot be saved.
 
 const SCENES := {
 	"start": [Vector2i(1280, 720), {}],
@@ -37,7 +38,12 @@ const SCENES := {
 }
 
 
+var _log: Logger = preload("res://tests/error_log.gd").new()
+var _failed := false
+
+
 func _initialize() -> void:
+	OS.add_logger(_log)
 	_run.call_deferred()
 
 
@@ -46,10 +52,21 @@ func _run() -> void:
 	var out := args[0]
 	var wanted := args.slice(1)
 	DirAccess.make_dir_recursive_absolute(out)
+	for scene in wanted:
+		if not SCENES.has(scene):
+			_fail("unknown scene " + scene)
 	for scene: String in SCENES:
 		if wanted.is_empty() or scene in wanted:
 			await _shoot(scene, out)
-	quit()
+			for e: String in _log.take().slice(0, 4):
+				_fail("%s script error: %s" % [scene, e])
+	OS.remove_logger(_log)
+	quit(1 if _failed else 0)
+
+
+func _fail(what: String) -> void:
+	_failed = true
+	printerr("FAIL ", what)
 
 
 func _shoot(scene: String, out: String) -> void:
@@ -149,8 +166,9 @@ func _shoot(scene: String, out: String) -> void:
 	await RenderingServer.frame_post_draw
 	var shot := stage.get_texture().get_image()
 	if shot.get_size() != wanted:
-		printerr("WRONG SIZE ", scene, " ", shot.get_size())
-	shot.save_png(out.path_join(scene + ".png"))
+		_fail("%s is %s, want %s" % [scene, shot.get_size(), wanted])
+	if shot.save_png(out.path_join(scene + ".png")) != OK:
+		_fail(scene + " could not be saved")
 	print(scene, " ", shot.get_size(), " fps ", Engine.get_frames_per_second())
 	game.queue_free()
 	await process_frame

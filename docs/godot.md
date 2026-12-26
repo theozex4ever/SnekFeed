@@ -12,7 +12,7 @@ Run these from the repository root with Godot 4.8 on your path.
 godot --path godot                                          # play
 SNEKFEED_DEBUG=1 godot --path godot                         # play with cheat keys
 godot --headless --path godot --import                      # once after cloning, and after adding art
-godot --headless --path godot -s res://tests/run.gd         # tests, exits 1 on failure
+godot --headless --path godot -s res://tests/run.gd         # tests, fails on script errors too
 mkdir -p godot/build/web
 godot --headless --path godot --export-release Web build/web/index.html
 python -m http.server -d godot/build/web                    # then open http://localhost:8000
@@ -61,9 +61,10 @@ python tools/make_godot_audio.py                                          # musi
 python tools/make_snek_art.py                                             # Snek's heads, faces, tails and hats
 godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners
 godot --path godot -s res://tests/shots.gd -- /tmp/shots                  # staged screenshots
+godot --path godot -s res://tests/shots.gd -- /tmp/shots day bubbles     # only these scenes
 ```
 
-The last two need a real display, not `--headless`.
+`store_art.gd` and `shots.gd` need a real display, not `--headless`.
 
 ## Adding a hat or a skin
 
