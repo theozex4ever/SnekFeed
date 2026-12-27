@@ -391,10 +391,9 @@ func test_arranging_the_home() -> void:
 
 	game.ui._pick_tab("decor")
 	game.ui.action.emit("arrange", "", 1)
-	click(on_screen(house - Vector2(0, 40)))
-	game._input(InputEventMouseMotion.new())
-	garden.arranger.cancel()
-	eq(game.state.places, {}, "a tap is not a move")
+	var finger := on_screen(house - Vector2(0, 40))
+	drag(finger, finger + Vector2(2, 1))
+	eq([garden.arranger.held, garden.pieces["house:0"].position, game.state.places], ["", house, {}], "a tap is not a move")
 	var pebble: Vector2 = garden.pieces["pebble:0"].position
 	drag(on_screen(house - Vector2(0, 40)), on_screen(house + Vector2(200, 60)))
 	ok(garden.pieces["house:0"].position.distance_to(house + Vector2(200, 100)) < 1.0, "the house follows the finger: %s from %s" % [garden.pieces["house:0"].position, house])
