@@ -1,0 +1,15 @@
+{
+	"name": "Snek Feed",
+	"description": "Feed a tiny snake. Watch them become a very long snake.",
+	"about": "Pet Snek for hearts, spend the hearts on snacks, and watch your small friend grow until they loop around the whole garden.",
+	"icon": "godot/store/icon_512.png",
+	"banner": "godot/store/playtest/banner.webp",
+	"screenshots": [
+		"godot/store/screenshots/play_1_feed.png",
+		"godot/store/screenshots/play_2_night.png",
+		"godot/store/screenshots/play_3_wardrobe.png",
+		"godot/store/screenshots/play_5_bubbles.png"
+	],
+	"build": "tools/build_playtest.sh",
+	"output": "godot/build/playtest"
+}
