@@ -40,6 +40,8 @@ func test_roundtrip_is_exact() -> void:
 	st.scales = 20
 	st.buy_hat("bow")
 	st.check_achievements()
+	st.places = {"fern:0": [Plot.rounded(0.1234), Plot.rounded(-0.4321)], "fern:2": []}
+	st.gifts.mermaid = 1
 	var store := SaveStore.new(path)
 	ok(store.write(st, 1000.0), "write")
 	var back := SaveStore.new(path).recover(1000.0)
@@ -51,6 +53,12 @@ func test_growth_rounded_onto_the_line_is_still_a_good_save() -> void:
 	var st: GameState = GameState.from_dict({"xp": 20.0}, 0.0).state
 	ok(st.level == 1 and st.xp < 20.0 and st.xp > 19.99, "kept")
 	eq(st.gain_xp(0.001), 1, "and the next bite levels up")
+
+
+func test_older_saves_have_nothing_arranged_and_unknown_pieces_are_skipped() -> void:
+	eq(GameState.from_dict({"level": 9}).state.places, {}, "automatic spots")
+	var places := {"house:0": [0.1, 0.2], "house:7": [0.1, 0.2], "castle:0": [0, 0], "bowl:0": [1, 0], "": []}
+	eq(GameState.from_dict({"places": places}).state.places, {"house:0": [0.1, 0.2], "bowl:0": [1.0, 0.0]}, "only pieces this version draws")
 
 
 func test_missing_save_starts_fresh_without_writing() -> void:
@@ -67,7 +75,8 @@ func test_malformed_saves_are_backed_up_then_replaceable() -> void:
 		'{"level": 2.5}', '{"sheds": true}', '{"pets": 1.5}', '{"tummy": 101}', '{"mood": -1}', '{"skin": []}',
 		'{"hat": 3}', '{"decor": {"pebble": 2.9}}', '{"care": {"brush": 26}}', '{"xp": 21}', '{"level": 1512}',
 		'{"decor": {"pebble": 10000}}', '{"version": "1"}', '{"scales": 1, "scales_spent": 2}',
-		'{"hats": {"bow": 2}}', '{"achievements": {"pets1": -1}}', '{"scales": 1e300, "decor": {"house": 1e300}}',
+		'{"places": []}', '{"places": {"house:0": [0.1]}}', '{"places": {"house:0": [0.1, "x"]}}', '{"places": {"house:0": [0.1, 9]}}',
+		'{"places": {"house:0": null}}', '{"hats": {"bow": 2}}', '{"achievements": {"pets1": -1}}', '{"scales": 1e300, "decor": {"house": 1e300}}',
 	]
 	for text in bad:
 		fresh()

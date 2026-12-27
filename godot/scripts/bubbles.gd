@@ -33,6 +33,7 @@ var area := Rect2():
 			for b in _bubbles:
 				b.pos = next.position + (b.pos - area.position) / area.size * next.size
 		area = next
+var zoom := 1.0  ## bubbles float in front of the garden, so they stay as easy to pop when it grows
 var running := false
 var paused := false  ## while a dialog covers the garden
 var count := 0
@@ -142,9 +143,9 @@ func advance(dt: float) -> void:
 
 func _blow() -> void:
 	var b := Bubble.new()
-	b.radius = randf_range(RADIUS.x, RADIUS.y)
+	b.radius = randf_range(RADIUS.x, RADIUS.y) * zoom
 	b.kind = "gold" if randf() < 0.07 else KINDS.pick_random()
-	b.speed = randf_range(52.0, 88.0) * (1.25 if b.kind == "gold" else 1.0)
+	b.speed = randf_range(52.0, 88.0) * zoom * (1.25 if b.kind == "gold" else 1.0)
 	# Half rise from the bottom edge, half appear mid-garden so the first pop comes at once.
 	var low := randf() < 0.5
 	b.pos = area.position + Vector2(randf_range(0.08, 0.92), 1.0 if low else randf_range(0.45, 0.9)) * area.size

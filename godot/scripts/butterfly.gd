@@ -58,4 +58,4 @@ func _process(delta: float) -> void:
 
 
 func hit(p: Vector2, slack := 0.0) -> bool:
-	return position.distance_to(p) < 38.0 + slack
+	return position.distance_to(p) < 38.0 * scale.x + slack

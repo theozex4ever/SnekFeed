@@ -57,11 +57,31 @@ _Avoid_: Daily streak, login reward
 **Critter**:
 A visiting animal attracted by a kind of decor. Greeting it earns hearts and records it in the journal.
 
+**Terrarium size**:
+How much land Snek's home has. It grows in six steps as home items are bought, and shrinks again after a shed.
+_Avoid_: Garden level
+
+**Arranging**:
+Moving home pieces by hand, started with the Arrange button in the Home tab. Places outlive a shed: a bought piece returns to where its predecessor stood.
+
+**Put away**:
+A home piece the player took out of the garden. It keeps earning hearts and can be brought back at any time.
+_Avoid_: Sold, deleted
+
+**Rain**:
+A short shower at a random time, for atmosphere. It changes no income. By day a rainbow follows it.
+
 **Shimmer Scale**:
 A permanent bonus earned by shedding. Scales can also be spent on some hats; spending them does not remove their heart bonus.
 
 **Earned hat**, **earned skin**:
 A reward for reaching a goal, such as snacks eaten or bubbles popped. It is never for sale.
+
+**Gift skin**:
+A skin made for one particular person. It stays out of the wardrobe until opened with its **gift code**, and it survives a fresh start.
+
+**Toasty!**:
+A joke in which someone peeks out from behind the shop panel for a second.
 
 **Bubble time**:
 A short game started with the bubble button. Bubbles drift up and every pop plays the next note of a tune. It cannot be lost, and the wand then needs a little while to refill.
@@ -79,3 +99,4 @@ The record of snacks eaten, critters met and badges earned. Stars and badges add
 
 **Backup code**:
 A copy of the save as text, for moving Snek to another device.
+_Avoid_: Gift code

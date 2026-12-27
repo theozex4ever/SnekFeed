@@ -7,7 +7,7 @@ const VOICES := 12
 const LEVELS := {
 	pet = -5.0, plop = -5.0, buy = -3.0, munch = -4.0, level = -4.0, flutter = -5.0, deny = -4.0, shed = -5.0,
 	tap = -7.0, badge = -3.0, greet = -6.0, boop = -6.0, pop = -5.0, blow = -3.0, yawn = -4.0, sneeze = -4.0,
-	hat = -3.0, chime = -6.0, finale = -3.0, chip_pet = -3.0, chip_munch = -2.0, chip_tap = -4.0, chip_boop = -2.0,
+	hat = -3.0, chime = -6.0, finale = -3.0, toasty = -1.0, chip_pet = -3.0, chip_munch = -2.0, chip_tap = -4.0, chip_boop = -2.0,
 	chip_level = -2.0,
 }
 ## Quick sounds vary in pitch so repeats never grate.
@@ -16,6 +16,7 @@ const PET_STEPS: Array[float] = [1.0, 1.122, 1.26, 1.498, 1.682]  # a pentatonic
 const RETRO: Array[String] = ["pet", "munch", "tap", "boop", "level"]  # these have a chip version
 const MUSIC_DB := -6.0
 const AIR_DB := -5.0
+const RAIN_DB := -7.0
 const SILENT := -60.0
 
 var muted := false:
@@ -24,6 +25,7 @@ var muted := false:
 		AudioServer.set_bus_mute(0, value)
 var retro := false  ## pixel skins sound like a pixel game
 var night := 0.0  ## 0 by day, 1 after dark
+var rain := 0.0  ## how hard it rains
 var hush := 0.0  ## 1 while something else is playing the tune
 var purring := false
 
@@ -44,7 +46,7 @@ func _ready() -> void:
 		voice.bus = &"Effects"
 		add_child(voice)
 		_voices.append(voice)
-	for key: String in ["music", "music_night", "amb_day", "amb_night", "purr"]:
+	for key: String in ["music", "music_night", "amb_day", "amb_night", "amb_rain", "purr"]:
 		var player := AudioStreamPlayer.new()
 		player.stream = load("res://audio/%s.%s" % [key, "wav" if key == "purr" else "ogg"])
 		player.bus = &"Music" if key.begins_with("music") else &"Effects"
@@ -64,6 +66,7 @@ func _process(delta: float) -> void:
 	_set_level("music_night", sin(night * PI * 0.5) * _fade_in, music)
 	_set_level("amb_day", cos(night * PI * 0.5) * _fade_in, AIR_DB)
 	_set_level("amb_night", sin(night * PI * 0.5) * _fade_in, AIR_DB)
+	_set_level("amb_rain", rain * _fade_in, RAIN_DB)
 	var purr: AudioStreamPlayer = _loops.purr
 	if purring and not purr.playing:
 		purr.play()

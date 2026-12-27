@@ -18,7 +18,7 @@ godot --headless --path godot --export-release Web build/web/index.html
 python -m http.server -d godot/build/web                    # then open http://localhost:8000
 ```
 
-Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward.
+Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward, `R` rain, `T` toasty.
 The other presets are `Linux`, `Windows`, `macOS`, `Android` and `Android Play`.
 
 A few "leaked at exit" lines after the tests are the music player being released on Godot's audio thread.
@@ -34,6 +34,9 @@ godot/
   scripts/save_store.gd  saves, recovery, import from the Python game, backup codes
   scripts/game.gd        main loop that wires everything together
   scripts/garden.gd      the home: decor, sky, critters, present
+  scripts/plot.gd        terrarium sizes and where every home piece stands (no nodes)
+  scripts/arranger.gd    dragging home pieces around
+  scripts/weather.gd     rain and the rainbow after it
   scripts/snek.gd        movement, moods and the body
   scripts/snek_face.gd   head, expressions and hats, for soft and pixel skins
   scripts/bubbles.gd     bubble time
@@ -54,17 +57,38 @@ godot/
 - **Android version code.** It starts at 200000000 because the Python APKs already use large codes, and Android
   refuses to go backwards. Raise it by one for every upload, in both Android presets.
 
+- **Places.** Until a player moves something, pieces spread out evenly by themselves. From the first move on, the
+  save keeps every piece as an offset from the middle of the garden, so growth only adds land around them.
+
+## Tuning the terrarium, the rain and Toasty
+
+All of it is in `data.gd`.
+
+- **Size:** `PLOTS` lists how many home items each size needs and its area, where 1.0 is the old fixed garden.
+  A bigger garden zooms the camera out, so areas far above 1.8 make Snek hard to see on a phone.
+- **Rain:** the `RAIN_` constants set the first shower, the gaps, how long it lasts and how much likelier
+  rain-loving critters (`rain = true`) are. Rain changes no income.
+- **Toasty!:** the first Warm Rock of a run always triggers it. The `TOASTY_` constants set the chance on boops,
+  golden bubbles and butterflies, and the rest between two of them.
+
+To put a face in the Toasty! joke, save a square PNG with a transparent background as `godot/art/toasty.png` and run
+the import. Snek comes back when the file is gone. For another voice, replace `godot/audio/toasty.wav` and take the
+`toasty()` call out of `tools/make_godot_audio.py`, or the next run of that tool overwrites it.
+
 ## Regenerating files
 
 ```sh
 python tools/make_godot_audio.py                                          # music and sounds, needs ffmpeg and numpy
 python tools/make_snek_art.py                                             # Snek's heads, faces, tails and hats
-godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners
+godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners, README banner
 godot --path godot -s res://tests/shots.gd -- /tmp/shots                  # staged screenshots
 godot --path godot -s res://tests/shots.gd -- /tmp/shots day bubbles     # only these scenes
 ```
 
 `store_art.gd` and `shots.gd` need a real display, not `--headless`.
+
+`store_art.gd` also draws the README banner. The README's screenshots are the `readme_*` scenes in `shots.gd`, copied to
+`docs/images/` without the prefix. All of these show only Sprout, the first skin, so that nobody is spoiled.
 
 ## Adding a hat or a skin
 
@@ -72,10 +96,16 @@ godot --path godot -s res://tests/shots.gd -- /tmp/shots day bubbles     # only 
   code. Then add a row to `HATS` in `data.gd` with either a `cost` in scales or a `stat` and `goal` to earn it.
   Pixel skins turn the same art into pixels on their own.
 - **Soft skin:** draw `<key>`, and if it has them `<key>_back` and `<key>_top`, in `heads()`, then add a row to
-  `SKINS`. The first `SHED_SKINS` rows are the shed rewards; everything after them needs a `stat` and `goal`.
+  `SKINS`. The first `SHED_SKINS` rows are the shed rewards; everything after them needs a `stat` and `goal`, or
+  a `code` (below).
 - **Pixel skin:** copy a file in `godot/art/heads/pixel/src/` and repaint it in Aseprite. Each frame is one tagged
   part, in the order of `SnekFace.FRAMES`. Export with
   `aseprite -b src/<key>.aseprite --sheet <key>.png --sheet-type horizontal` from `godot/art/heads/pixel/`.
+
+- **Gift skin:** give the row a `code` instead of a goal. It stays out of the wardrobe until the player enters the
+  matching gift code in Settings. This repository is public, so store only the hash:
+  `printf GOLDXXXXXXXX | sha256sum`, with the code in capitals and without dashes or spaces. Codes are checked on
+  the device, so anyone who knows one can use it.
 
 Earned rewards read statistics the save already holds, so new ones need no save changes and older players receive
 theirs at once.

@@ -8,6 +8,7 @@ const HEART := preload("res://art/icons/heart.svg")
 const SPARK := preload("res://art/fx/spark.svg")
 const NOTE := preload("res://art/icons/song.svg")
 const DOT := preload("res://art/fx/dot.svg")
+const BUBBLE := preload("res://art/bubbles/blue.svg")
 const RING_POINTS := 40
 
 
@@ -24,6 +25,7 @@ class Bit:
 
 
 var font: Font
+var zoom := 1.0  ## keeps words readable when the garden zooms out
 var _bits: Array[Bit] = []
 
 
@@ -59,6 +61,14 @@ func crumbs(at: Vector2, color: Color, n := 6) -> void:
 		_add("crumb", at, Vector2(randf_range(-70, 70), randf_range(-120, -40)), randf_range(0.4, 0.7), randf_range(4, 8), color)
 
 
+## What drifts off a special skin.
+func trail(kind: String, at: Vector2) -> void:
+	if kind == "bubble":
+		_add("bubble", at, Vector2(randf_range(-10, 10), randf_range(-34, -20)), randf_range(1.2, 2.0), randf_range(7, 14), Color.WHITE)
+	elif kind == "spark":
+		_add("spark", at, Vector2(randf_range(-14, 14), randf_range(-30, -6)), randf_range(0.6, 1.1), randf_range(9, 17), Color(1.0, 0.93, 0.62))
+
+
 func ring(at: Vector2, color := Data.WHITE, size := 60.0) -> void:
 	_add("ring", at, Vector2.ZERO, 0.5, size, color)
 
@@ -84,7 +94,7 @@ func _process(delta: float) -> void:
 		match b.kind:
 			"crumb": b.vel.y += 420.0 * delta
 			"spark": b.vel *= maxf(0.0, 1.0 - 3.0 * delta)
-			"heart", "note": b.pos.x += sin(b.life * 6.0 + b.phase) * 20.0 * delta
+			"heart", "note", "bubble": b.pos.x += sin(b.life * 6.0 + b.phase) * 20.0 * delta
 	_bits = _bits.filter(func(b: Bit) -> bool: return b.life > 0.0)
 	queue_redraw()
 
@@ -103,6 +113,8 @@ func _draw() -> void:
 				_stamp(NOTE, b.pos, b.size, sin(b.life * 4.0 + b.phase) * 0.3, c)
 			"spark":
 				_stamp(SPARK, b.pos, b.size * (0.4 + k), b.life * 3.0, c)
+			"bubble":
+				_stamp(BUBBLE, b.pos, b.size * minf(1.0, (1.0 - k) * 5.0), 0.0, c)
 			"crumb":
 				_stamp(DOT, b.pos, b.size * k + 1.0, 0.0, b.color)
 			"ring":
@@ -110,9 +122,9 @@ func _draw() -> void:
 				c.a = k * 0.8
 				draw_arc(b.pos, b.size * e, 0, TAU, RING_POINTS, c, 5.0 * k + 1.0, true)
 			"text":
-				var size := int(b.size * (1.0 + 0.35 * maxf(0.0, 1.0 - (1.0 - k) * 8.0)))
+				var size := int(b.size * zoom * (1.0 + 0.35 * maxf(0.0, 1.0 - (1.0 - k) * 8.0)))
 				var at := b.pos - Vector2(font.get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5, 0)
-				draw_string_outline(font, at, b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 7, Color(1, 1, 1, c.a))
+				draw_string_outline(font, at, b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(7 * zoom), Color(1, 1, 1, c.a))
 				draw_string(font, at, b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c)
 
 

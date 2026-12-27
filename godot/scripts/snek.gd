@@ -51,6 +51,7 @@ var _shadow := Line2D.new()
 var _body := MultiMeshInstance2D.new()
 var _head := Node2D.new()
 var _tail := Sprite2D.new()
+var _tail_size := 2.1
 var _pose := SnekFace.Pose.new()
 var _material := ShaderMaterial.new()
 var _buffer := PackedFloat32Array()
@@ -144,18 +145,20 @@ func set_level(at_level: int) -> void:
 	level = at_level
 
 
-## Keep Snek inside after the garden changes shape (rotation, window resize).
-func set_area(rect: Rect2) -> void:
+## Keep Snek inside the garden. A new shape (rotation, window resize) stretches the pose to fit;
+## a new size alone leaves Snek where they are.
+func set_area(rect: Rect2, reshaped := true) -> void:
 	var old := area
 	area = rect
 	if segments.is_empty() or old == rect:
 		return
-	var move := func(p: Vector2) -> Vector2: return rect.position + (p - old.position) / old.size * rect.size
+	var move := func(p: Vector2) -> Vector2:
+		return rect.position + (p - old.position) / old.size * rect.size if reshaped else p.clamp(rect.position, rect.end)
 	for i in segments.size():
 		segments[i] = move.call(segments[i])
 	for i in _trail.size():
 		_trail[i] = move.call(_trail[i])
-	if state == Mood.WANDER:
+	if reshaped and state == Mood.WANDER:
 		state = Mood.IDLE
 
 
@@ -171,6 +174,7 @@ func set_skin(key: String) -> void:
 	if _tail.visible:
 		_tail.texture = load("res://art/tails/%s.svg" % key)
 		_tail.offset = Vector2(0.2, 0) * _tail.texture.get_width()  # the art joins at 30%
+		_tail_size = _skin.get("tail_size", 2.1)
 
 
 func set_hat(key: String) -> void:
@@ -180,6 +184,11 @@ func set_hat(key: String) -> void:
 ## How strongly this skin shines after dark, 0 to 1.
 func night_glow() -> float:
 	return _skin.get("glow", 0.0)
+
+
+## What drifts off this skin: "spark", "bubble" or nothing.
+func trail() -> String:
+	return _skin.get("trail", "")
 
 
 func is_retro() -> bool:
@@ -514,7 +523,7 @@ func _render() -> void:
 	if _tail.visible:
 		_tail.position = segments[-1]
 		_tail.rotation = segments[mini(2, n - 1) * -1].angle_to_point(segments[-1]) + (0.0 if Prefs.calm else sin(_t * 3.0) * 0.16)
-		_tail.scale = Vector2.ONE * radius * 2.1 / _tail.texture.get_width()
+		_tail.scale = Vector2.ONE * radius * _tail_size / _tail.texture.get_width()
 	_shadow.position = Vector2(4, radius * 0.62)
 	_shadow.width = radius * 2.0
 	_shadow.points = segments

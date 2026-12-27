@@ -18,7 +18,7 @@ GROW
 Serve 9 snacks, from strawberries to comet candy. Every level makes Snek longer and unlocks something new.
 
 DECORATE
-Fill the garden with ferns, glowshrooms, ponds and a cottage. The home keeps earning hearts while you're away.
+Fill the garden with ferns, glowshrooms, ponds and a cottage. The home keeps earning hearts while you're away. Arrange every piece the way you like it, and the terrarium grows with your collection.
 
 SHED
 Snek can shed and start over tiny in a brand new skin, with a permanent bonus. Find all 18 skins, from a unicorn to three pixel-art throwbacks.
@@ -27,7 +27,7 @@ COLLECT
 Try on 19 hats, pop bubbles to play a tune, meet 8 visiting critters and fill the journal with stars and badges.
 
 RELAX
-Snek can't get sick, starve or leave, and no streak is ever lost. Play for a minute or an afternoon.
+Listen to the rain and wait for the rainbow. Snek can't get sick, starve or leave, and no streak is ever lost. Play for a minute or an afternoon.
 
 No ads. No purchases. No account. No internet needed.
 
@@ -38,7 +38,7 @@ These answers describe the app as it is now. Check them again if anything is add
 | Form | Answer |
 | --- | --- |
 | Ads | No |
-| App access | Everything is available without signing in |
+| App access | Everything is available without signing in. Settings has a gift code field for two personal skins; offer the reviewer a code if asked |
 | Data safety | Collects and shares no data |
 | Content rating | No violence, gambling, user interaction or purchases |
 | Target audience | Your decision. Including under-13s brings Google's Families policy with it |

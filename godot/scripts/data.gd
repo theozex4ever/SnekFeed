@@ -52,6 +52,21 @@ const DECOR: Array[Dictionary] = [
 	{key = "dome", name = "Stargazer Dome", cost = 3.6e9, rate = 4e5, unlock = 31, cap = 1, size = 120.0, blurb = "For wishing on comets."},
 ]
 
+# --- Terrarium size: it grows as the home fills up --------------------------------
+# `items` is how many home items this run needs, `area` the room compared with the size every
+# garden had before it could grow. The width grows about as fast as Snek does (x1.5), so Snek
+# never fills the garden, and stops before Snek looks small on a phone. The first step comes
+# within minutes to show what home items do; each later one takes about twice as many.
+
+const PLOTS: Array[Dictionary] = [
+	{items = 0, area = 0.8, name = "Cozy Nook"},
+	{items = 4, area = 1.0, name = "Little Lawn"},
+	{items = 10, area = 1.2, name = "Sunny Garden"},
+	{items = 24, area = 1.4, name = "Wild Meadow"},
+	{items = 50, area = 1.6, name = "Secret Garden"},
+	{items = 100, area = 1.8, name = "Snek Paradise"},
+]
+
 # --- Care upgrades: each level multiplies cost by `growth` --------------------
 
 const CARE: Array[Dictionary] = [
@@ -118,10 +133,13 @@ const OFFLINE_EFFICIENCY := 0.5
 const OFFLINE_CAP_SECONDS := 8.0 * 3600.0
 
 # --- Skins ----------------------------------------------------------------------------
-# The first SHED_SKINS arrive one per shed. The rest have a `stat` and `goal`, like badges.
+# The first SHED_SKINS arrive one per shed. The rest have a `stat` and `goal`, like badges, or a
+# gift `code`: the SHA-256 of a code in capitals without its dashes. Nobody sees a gift skin in
+# the wardrobe before entering its code.
 # `pattern` picks a branch in shaders/snek_body.gdshader. The head comes from art/heads/<key>,
 # and from art/heads/pixel/<key>.png for `pixel` skins. `rim` is the outline, `eye` the light
-# in the iris, and `glow` how much the skin shines after dark.
+# in the iris, and `glow` how much the skin shines after dark. `tail_size` is
+# the tail's width in body radii, and `trail` what drifts off the skin: "spark" or "bubble".
 
 const SHED_SKINS := 10
 
@@ -144,6 +162,8 @@ const SKINS: Array[Dictionary] = [
 	{key = "ghost", name = "Boo", glow = 0.85, body = Color("eeeafd"), belly = Color("ffffff"), mark = Color("d6caff"), rim = Color("8a76cc"), eye = Color("b4a0ff"), pattern = 10, tail = true, stat = "butterflies", goal = 15},
 	{key = "dragon", name = "Dragonling", body = Color("8fe0d2"), belly = Color("fff6d2"), mark = Color("ffe3a0"), rim = Color("48938a"), eye = Color("5ae6d2"), pattern = 9, tail = true, stat = "best_level", goal = 30},
 	{key = "pocket", name = "Pocket '89", body = Color("97b84a"), light = Color("b7cf5f"), dark = Color("648c3c"), belly = Color("d6e383"), mark = Color("648c3c"), rim = Color("23402c"), pattern = 5, pixel = true, tones = [Color("23402c"), Color("648c3c"), Color("97b84a"), Color("d6e383")], stat = "visits", goal = 7},
+	{key = "gold_dragon", name = "Golden Dragon", glow = 0.75, body = Color("ffc93c"), light = Color("fff3a8"), dark = Color("e08a1e"), belly = Color("fff4c9"), mark = Color("e8622c"), mark2 = Color("fff9d8"), rim = Color("a8561a"), eye = Color("ffb52e"), pattern = 13, tail = true, tail_size = 3.1, trail = "spark", code = "30b6c0b73c2ba3315aacbbb45710ee8d0fcf8c8b20856afc6b7318330f779ec1"},
+	{key = "mermaid", name = "Mermaid", glow = 0.45, body = Color("8fe6de"), light = Color("e2fffa"), dark = Color("6d9fe0"), belly = Color("fff3fa"), mark = Color("c9a6f5"), mark2 = Color("ffb3dc"), rim = Color("4a7fb5"), eye = Color("5fe0e8"), pattern = 14, tail = true, tail_size = 3.3, trail = "bubble", code = "5d21fee14f6280b07639cb58f2635bae3c7759f1603fd3b4f7601c2ce88ce569"},
 ]
 
 # --- Hats: some cost Shimmer Scales, the rest are earned by reaching a `goal` ------------
@@ -191,6 +211,23 @@ const BUBBLE_FULL := 40
 const BUBBLE_MOOD := 20.0
 const BUBBLE_STREAK_GAP := 1.6  # seconds between pops that still count as one streak
 
+# --- Rain: a shower passes over now and then ------------------------------------------------
+# It changes no numbers. Critters marked `rain` like it and visit more often.
+
+const RAIN_FIRST_MIN := 90.0  # after starting the game
+const RAIN_FIRST_MAX := 240.0
+const RAIN_MIN_GAP := 240.0
+const RAIN_MAX_GAP := 540.0
+const RAIN_MIN_SECONDS := 45.0
+const RAIN_MAX_SECONDS := 80.0
+const RAIN_VISITS := 4  # how many times likelier a rain lover is in the rain
+
+# Toasty! The first Warm Rock of a run always gets one; these are the surprise ones.
+const TOASTY_BOOP := 0.06
+const TOASTY_GOLDEN := 0.12
+const TOASTY_BUTTERFLY := 0.12
+const TOASTY_REST := 75.0  # a joke told twice in a row is half as funny
+
 # --- Visiting critters: decor invites them, tapping them gives a gift -------------
 
 const CRITTER_MIN_GAP := 55.0
@@ -201,10 +238,10 @@ const CRITTER_MOOD := 12.0
 
 const CRITTERS: Array[Dictionary] = [
 	{key = "ladybug", name = "Ladybug", needs = "fern", count = 3, size = 30.0, night = false, blurb = "Counts her spots twice."},
-	{key = "snail", name = "Snail", needs = "pebble", count = 5, size = 42.0, night = false, blurb = "Arrived right on time."},
+	{key = "snail", name = "Snail", needs = "pebble", count = 5, size = 42.0, night = false, rain = true, blurb = "Arrived right on time."},
 	{key = "hedgehog", name = "Hedgehog", needs = "mush", count = 3, size = 48.0, night = false, blurb = "Soft on the inside."},
-	{key = "frog", name = "Frog", needs = "pond", count = 1, size = 42.0, night = false, blurb = "Reviews puddles."},
-	{key = "duck", name = "Duckling", needs = "pond", count = 5, size = 44.0, night = false, blurb = "Lost, but having fun."},
+	{key = "frog", name = "Frog", needs = "pond", count = 1, size = 42.0, night = false, rain = true, blurb = "Reviews puddles."},
+	{key = "duck", name = "Duckling", needs = "pond", count = 5, size = 44.0, night = false, rain = true, blurb = "Lost, but having fun."},
 	{key = "bunny", name = "Bunny", needs = "house", count = 1, size = 50.0, night = false, blurb = "Here about the garden."},
 	{key = "moth", name = "Luna Moth", needs = "lantern", count = 1, size = 46.0, night = true, blurb = "Only visits after dark."},
 	{key = "bird", name = "Bluebird", needs = "tree", count = 1, size = 40.0, night = false, blurb = "Knows one good song."},
