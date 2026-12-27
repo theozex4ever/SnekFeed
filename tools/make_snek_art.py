@@ -169,7 +169,7 @@ def mirror(points: str, s: int) -> str:
 # --- heads -------------------------------------------------------------------------------
 
 
-def base(color: str, belly: str, marks=None) -> Art:
+def base(color: str, belly: str, marks=None, edge: str = "") -> Art:
     """The mochi: a soft dome that melts into two fat cheeks."""
     a = Art()
     clip = a.clip(HEAD)
@@ -185,7 +185,7 @@ def base(color: str, belly: str, marks=None) -> Art:
     a.add("</g>")
     a.spot(-22, -31, 10, 5, "#ffffff", 0.75, -28)
     a.spot(-35, -19, 3.4, 2.6, "#ffffff", 0.65, -50)
-    a.add(f'<path d="{HEAD}" fill="none" {line(rim(color), 3.2)}/>')
+    a.add(f'<path d="{HEAD}" fill="none" {line(edge or rim(color), 3.2)}/>')
     return a
 
 
@@ -492,6 +492,135 @@ def heads() -> None:
     a.path("M-3 -43 C-8 -51 1 -56 1 -64 C8 -58 11 -50 5 -43Z", "#fff6ff", w=0, plain=True)
     a.save("heads/ghost_top")
 
+    golden_dragon()
+    mermaid()
+
+
+def golden_dragon() -> None:
+    """A gift skin. A lucky dragon: antlers, a mane of flames, long whiskers and a glowing pearl."""
+
+    def crest(a: Art) -> None:
+        a.soft(0, -44, 60, 26, "#ff9d2e", 0.7)
+        for x, y in ((-34, -20), (34, -20), (-43, -4), (43, -4), (-23, -30), (23, -30)):
+            a.stroke(f"M{x - 6} {y - 2} Q{x} {y + 6} {x + 6} {y - 2}", "#e08a1e", 2.2, 0.8)
+
+    a = base("#ffcb45", "#fff6d0", crest, "#b3631d")
+    # Curled golden brows and a ruby drop on the forehead.
+    for s in (-1, 1):
+        a.path(
+            mirror("M12 -21 C18 -31 32 -34 42 -27 C36 -28 31 -25 27 -21 C22 -18 16 -18 12 -21Z", s),
+            "#fff0a8",
+            "#c47a1c",
+            2.2,
+        )
+    a.path(
+        "M0 -39 C6 -32 7 -28 7 -25 C7 -20 4 -17 0 -17 C-4 -17 -7 -20 -7 -25 C-7 -28 -6 -32 0 -39Z",
+        "#ff5d5d",
+        "#b8322f",
+        2.4,
+    )
+    a.spot(-2.4, -27, 1.8, 2.8, "#ffffff", 0.9, 20)
+    a.save("heads/gold_dragon")
+
+    a = Art()
+    a.add(f'<ellipse cx="0" cy="-20" rx="98" ry="92" fill="{a.fade("#ffe27a", 0.5)}"/>')
+    antler = (
+        "M15 -36 C15 -56 20 -68 30 -80 C35 -88 37 -98 36 -108 C44 -104 48 -94 46 -84 C54 -88 60 -96 62 -104 "
+        "C69 -94 66 -78 54 -70 C46 -64 40 -52 38 -32 Z"
+    )
+    twig = "M27 -62 C20 -68 16 -76 16 -86 C24 -84 31 -78 34 -70 Z"
+    for s in (-1, 1):
+        a.path(mirror(twig, s), "#ffeebb", "#b9772a")
+        a.path(mirror(antler, s), "#ffeebb", "#b9772a")
+        a.stroke(mirror("M23 -50 Q30 -45 38 -48 M27 -61 Q34 -56 43 -60", s), "#d49a4a", 2.2, 0.8)
+    # The mane burns in three layers, red outside and gold inside.
+    flames = [
+        (
+            "#f0563a",
+            "#a8301f",
+            [
+                "M34 -30 C56 -50 82 -52 96 -44 C84 -40 80 -30 82 -20 C74 -18 58 -14 44 -8 Z",
+                "M44 -8 C68 -18 90 -10 99 4 C88 2 80 8 78 18 C68 16 54 16 44 16 Z",
+                "M42 14 C60 12 78 22 82 40 C74 34 64 36 60 44 C52 40 44 36 34 34 Z",
+            ],
+        ),
+        (
+            "#ff9a3c",
+            "#c65a1e",
+            [
+                "M34 -26 C52 -40 68 -42 80 -38 C70 -34 67 -26 68 -18 C60 -14 52 -10 42 -8 Z",
+                "M44 -4 C62 -10 76 -4 84 6 C75 5 69 9 67 16 C59 14 52 14 44 14 Z",
+                "M42 16 C54 16 66 22 69 33 C62 30 56 32 53 37 C48 34 42 32 34 32 Z",
+            ],
+        ),
+    ]
+    for color, edge, tongues in flames:
+        for d in tongues:
+            for s in (-1, 1):
+                a.path(mirror(d, s), color, edge, 2.4)
+    for s in (-1, 1):
+        whisker = mirror("M46 24 C62 30 70 48 84 46 C95 44 95 31 86 31 C81 31 80 37 84 39", s)
+        a.stroke(whisker, "#b9772a", 6.4)
+        a.stroke(whisker, "#ffe58c", 3.2)
+    a.save("heads/gold_dragon_back")
+
+    a = Art()
+    a.add(f'<circle cx="0" cy="-68" r="34" fill="{a.fade("#fff3a0", 0.95)}"/>')
+    flame = "M0 -100 C5 -90 18 -84 17 -68 C16 -54 8 -49 0 -49 C-8 -49 -16 -54 -17 -68 C-17 -78 -9 -80 -8 -88 C-4 -88 0 -92 0 -100Z"
+    a.path(flame, "#ff8a3c", "#c65a1e", 2.6)
+    a.add(f'<circle cx="0" cy="-65" r="12" fill="{a.glow("#ffffff", "#ffd9ec")}" {line("#d98a5c", 2.2)}/>')
+    a.spot(-4, -69, 3.6, 2.8, "#ffffff", 0.95, -35)
+    a.path(star(24, -88, 6.5, 0.4, 4), "#ffffff", "#e6b04a", 1.5, True)
+    a.path(star(-25, -76, 5, 0.4, 4), "#ffffff", "#e6b04a", 1.3, True)
+    a.save("heads/gold_dragon_top")
+
+
+def mermaid() -> None:
+    """A gift skin. Long wavy hair, fin ears, and a tiara of pearls around a pink shell."""
+
+    def freckles(a: Art) -> None:
+        a.soft(-30, -20, 40, 30, "#d6c4ff", 0.7)
+        for x, y in ((-38, 4), (38, 4), (-44, 9), (44, 9), (-34, 10), (34, 10)):
+            a.path(star(x, y - 2, 2.6, 0.5, 4), "#ffffff", w=0, plain=True)
+
+    a = base("#9cebe2", "#fff6fb", freckles, "#4a8fb0")
+    # Bangs: two soft waves parted on the side, falling over the edge of the head.
+    left = "M10 -51 C-18 -58 -48 -46 -57 -14 C-61 0 -62 8 -66 14 C-52 12 -46 2 -45 -7 C-40 -20 -24 -22 -8 -27 C2 -31 9 -40 10 -51Z"
+    right = "M8 -51 C30 -57 50 -42 57 -14 C60 0 62 8 66 14 C54 12 47 3 45 -7 C41 -20 32 -23 22 -28 C13 -33 8 -41 8 -51Z"
+    for d in (right, left):
+        a.path(d, "#ffa3cf", "#c25d98", 3)
+    a.stroke("M2 -46 C-18 -48 -38 -38 -48 -14 M-2 -38 C-16 -38 -30 -32 -38 -21", "#ffd6ea", 2.8, 0.9)
+    a.stroke("M16 -46 C32 -46 44 -34 50 -14", "#ffd6ea", 2.8, 0.9)
+    a.save("heads/mermaid")
+
+    a = Art()
+    hair = (
+        "M0 -56 C40 -60 66 -36 68 -4 C69 14 82 18 84 34 C86 48 76 56 78 68 C66 72 56 66 54 56 "
+        "C50 68 40 74 28 72 C34 62 30 54 24 46 L0 40 Z"
+    )
+    for s in (-1, 1):
+        a.path(mirror(hair, s), "#ff97c9", "#c25d98", 3)
+        a.path(mirror("M30 40 C44 38 52 46 54 56 C50 68 40 74 28 72 C34 62 34 52 30 40Z", s), "#cba6f7", "#9a6cc9", 2.4)
+        a.stroke(mirror("M58 -8 C60 14 72 24 72 38 C72 48 67 54 68 62", s), "#ffd0e6", 3, 0.8)
+        a.stroke(mirror("M50 18 C54 34 62 38 62 50", s), "#ffd0e6", 2.4, 0.7)
+        fin = mirror("M50 -14 C64 -34 84 -40 97 -36 C91 -29 92 -23 95 -16 C87 -15 86 -9 87 -2 C76 -3 62 4 52 6 Z", s)
+        a.path(fin, "#8fd8f5", "#4a8fc0", 2.8)
+        a.stroke(mirror("M56 -8 L87 -29 M57 -4 L87 -14 M58 0 L79 -4", s), "#ffffff", 2, 0.75)
+    a.save("heads/mermaid_back")
+
+    a = Art()
+    for i, x in enumerate((-44, -34, -23, 23, 34, 44)):
+        y = -35 - (44 - abs(x)) * 0.62
+        r = 4.6 + (i in (2, 3)) * 1.2 + (i in (1, 4)) * 0.6
+        a.add(f'<circle cx="{x}" cy="{y:.1f}" r="{r}" fill="{a.glow("#ffffff", "#e9dcff")}" {line("#a98fd0", 2)}/>')
+    shell = "M0 -44 C-7 -45 -13 -47 -15 -51 C-24 -55 -26 -66 -20 -73 C-17 -80 -8 -84 0 -84 C8 -84 17 -80 20 -73 C26 -66 24 -55 15 -51 C13 -47 7 -45 0 -44Z"
+    a.path(shell, "#ffd0e4", "#c4628f", 3)
+    a.stroke("M0 -48 L0 -79 M-4 -49 L-11 -76 M4 -49 L11 -76 M-8 -51 L-19 -68 M8 -51 L19 -68", "#e58bb3", 2.2, 0.75)
+    a.add(f'<circle cx="0" cy="-48" r="5.6" fill="{a.glow("#ffffff", "#e9dcff")}" {line("#a98fd0", 2)}/>')
+    a.path(star(31, -62, 10.5, 0.58, 5, 18), "#ffd57e", "#cf8f36", 2.6)
+    a.path(star(-30, -72, 5.5, 0.4, 4), "#ffffff", "#9cc9ea", 1.4, True)
+    a.save("heads/mermaid_top")
+
 
 # --- tails -------------------------------------------------------------------------------
 # 60 x 60, the tail joins at the middle and points right.
@@ -537,6 +666,37 @@ def tails() -> None:
     a = Art()
     a.path("M-2 -8 C10 -14 22 -4 36 -12 C32 4 14 14 -2 8Z", "#c9b8ff", "#927fd6", 2.8)
     tail("ghost", a)
+    # The gift skins wear these larger, so they carry more detail.
+    a = Art()
+    for color, edge, d in (
+        (
+            "#f0563a",
+            "#a8301f",
+            "M-6 0 C-2 -10 2 -20 14 -26 C12 -18 16 -14 22 -15 C24 -19 30 -22 38 -20 C32 -15 33 -9 41 -4 C34 -3 32 3 40 8 C32 10 30 14 34 20 C26 20 22 17 20 13 C16 13 12 18 14 26 C2 20 -2 10 -6 0Z",
+        ),
+        (
+            "#ffa63f",
+            "#d06a22",
+            "M-5 0 C-1 -7 4 -14 12 -17 C12 -11 17 -8 23 -10 C24 -4 28 -2 32 0 C28 2 24 5 23 10 C17 8 12 11 12 17 C4 14 -1 7 -5 0Z",
+        ),
+        ("#fff0a0", "#e6a83c", "M-4 0 C0 -5 5 -8 10 -9 C12 -5 17 -3 22 0 C17 3 12 5 10 9 C5 8 0 5 -4 0Z"),
+    ):
+        a.path(d, color, edge, 2)
+    tail("gold_dragon", a)
+    a = Art()
+    lobe = "M-6 0 C0 6 2 14 8 20 C16 28 30 28 40 24 C34 20 33 15 35 10 C30 11 27 8 27 4 C22 5 18 3 17 0 Z"
+    for s in (-1, 1):
+        a.add(f'<g transform="scale(1 {s})">')
+        a.path(lobe, "#c7a8f7", "#7f68c4", 2.2)
+        a.add("</g>")
+        a.stroke(
+            f"M2 {s * 4} C10 {s * 10} 20 {s * 18} 31 {s * 21} M5 {s * 3} C14 {s * 7} 22 {s * 11} 30 {s * 14} M9 {s * 1.6} C15 {s * 3} 19 {s * 5} 24 {s * 6}",
+            "#ffe3f3",
+            1.7,
+            0.85,
+        )
+    a.oval(-2, 0, 6, 7, "#8fe0ee", "#4a8fc0", 2)
+    tail("mermaid", a)
 
 
 # --- face --------------------------------------------------------------------------------

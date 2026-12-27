@@ -19,6 +19,16 @@ const SCENES := {
 	"skin_calico": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "calico"}],
 	"skin_axolotl": [Vector2i(1280, 720), {level = 7, sheds = 1, time = 0.3, skin = "axolotl"}],
 	"skin_ghost": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.8, skin = "ghost"}],
+	"skin_gold_dragon": [Vector2i(1280, 720), {level = 20, sheds = 1, time = 0.3, skin = "gold_dragon"}],
+	"skin_mermaid": [Vector2i(1280, 720), {level = 20, sheds = 1, time = 0.3, skin = "mermaid"}],
+	"skin_gold_night": [Vector2i(1280, 720), {level = 28, sheds = 1, time = 0.8, skin = "gold_dragon"}],
+	"rain": [Vector2i(1920, 1080), {level = 17, sheds = 1, time = 0.3, rain = 60.0, tab = "decor"}],
+	"rain_night": [Vector2i(1280, 720), {level = 27, sheds = 3, time = 0.8, rain = 60.0}],
+	"rainbow": [Vector2i(1280, 720), {level = 14, sheds = 2, time = 0.3, rain = 0.9}],
+	"arrange": [Vector2i(1920, 1080), {level = 17, sheds = 1, time = 0.3, arrange = true}],
+	"phone_arrange": [Vector2i(540, 1170), {level = 17, sheds = 1, time = 0.3, arrange = true}],
+	"toasty": [Vector2i(1280, 720), {level = 9, sheds = 1, time = 0.3, skin = "mermaid", tab = "decor", toasty = true}],
+	"phone_toasty": [Vector2i(540, 1170), {level = 9, sheds = 1, time = 0.3, hat = "bow", toasty = true}],
 	"skin_sky": [Vector2i(1280, 720), {level = 14, sheds = 3, time = 0.3}],
 	"skin_rose": [Vector2i(1280, 720), {level = 14, sheds = 5, time = 0.3}],
 	"journal": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
@@ -69,6 +79,21 @@ func _fail(what: String) -> void:
 	printerr("FAIL ", what)
 
 
+## An arranged home, with one more piece in the hand.
+func _furnish(game: Node) -> void:
+	game.ui.action.emit("arrange", "", 1)
+	game.garden.keep_places()
+	var at := {"house:0": [-0.05, -0.18], "pond:0": [0.16, -0.05], "lantern:0": [-0.2, -0.1]}
+	for id: String in at:
+		if game.state.places.has(id):
+			game.state.places[id] = at[id]
+	for i in 4:
+		game.state.places["mush:%d" % i] = [0.06 + i * 0.07, 0.12 + 0.02 * (i % 2)]
+	game.state.places["fern:3"] = []
+	game.garden.settle()
+	game.ui.rebuild_list()
+
+
 func _shoot(scene: String, out: String) -> void:
 	seed(scene.hash())
 	var o: Dictionary = SCENES[scene][1]
@@ -109,6 +134,8 @@ func _shoot(scene: String, out: String) -> void:
 		if skin.has("stat"):
 			var field: String = {snacks = "snacks_eaten"}.get(skin.stat, skin.stat)
 			st.set(field, maxi(st.get(field), skin.goal))
+		elif skin.has("code"):
+			st.gifts[skin.key] = 1
 		for d in Data.DECOR:
 			if st.level >= d.unlock:
 				st.decor[d.key] = clampi((st.level - d.unlock) * 2 + 1, 1, 30)
@@ -135,8 +162,12 @@ func _shoot(scene: String, out: String) -> void:
 	game.garden.time = o.get("time", 0.2)
 	if o.has("tab"):
 		game.ui._pick_tab(o.tab)
+	if o.has("arrange"):
+		_furnish(game)
 	for i in 420:
 		await process_frame
+		if i == 60 and o.has("rain"):
+			game.garden.weather.start(o.rain)
 		if i == 395 and o.has("wish"):
 			game.state.wish = o.wish
 			game.feeding.snacks.clear()
@@ -150,6 +181,12 @@ func _shoot(scene: String, out: String) -> void:
 		if i == 390 and st.level > 1:
 			game.garden.snek.petted()
 			game.garden.fx.hearts(game.garden.snek.head() - Vector2(0, 16), 5)
+	if o.has("arrange"):
+		var fern: Vector2 = game.garden.pieces["fern:0"].position
+		game.garden.arranger.grab(fern - Vector2(0, 20))
+		game.garden.arranger.carry(fern + Vector2(90, 60))
+	if o.has("toasty"):
+		game._toasty()  # caught in the middle of its second on screen
 	if o.has("love"):
 		game.garden.snek.adore()
 	if o.has("wish"):

@@ -17,6 +17,8 @@ small friend you started with loops around the whole garden.
 
 - **Grow.** 9 snacks, from strawberries to comet candy, each with stars to earn in the journal.
 - **Decorate.** Ferns, glowshrooms, ponds and a cottage fill the garden and earn hearts while you're away.
+- **Make it yours.** Move every pebble, pond and cottage wherever you like, and watch the terrarium grow with your collection.
+- **Listen to the rain.** Now and then a shower passes by. Look out for the rainbow.
 - **Shed.** Snek starts over tiny in a brand new skin, and keeps a permanent bonus. There are 18 skins to find, three of them pixel art.
 - **Dress up.** 19 hats, some earned by playing, including a rubber duck and a teacup.
 - **Bubble time.** Pop bubbles with Snek and play a tune. Nothing to lose, no timer to beat.

@@ -22,7 +22,9 @@ var legacy_saves := SaveStore.legacy_paths()
 var _butterfly_t := randf_range(Data.BUTTERFLY_MIN_GAP * 0.5, Data.BUTTERFLY_MAX_GAP * 0.6)
 var _critter_t := randf_range(25.0, 50.0)
 var _wish_t := 20.0
+var _rain_t := randf_range(Data.RAIN_FIRST_MIN, Data.RAIN_FIRST_MAX)
 var _sneeze_t := 45.0
+var _toasty_rest := 0.0
 var bubble_rest := 0.0  ## seconds until the bubble wand is full again
 var _skins_known: PackedStringArray = []
 var _save_t := AUTOSAVE_EVERY
@@ -49,6 +51,7 @@ func _ready() -> void:
 	ui.reset_requested.connect(_reset)
 	garden.bubbles.popped.connect(_bubble_popped)
 	garden.bubbles.finished.connect(_bubbles_done)
+	garden.weather.cleared.connect(_rain_over)
 	store = SaveStore.new(save_path)
 	_clock = Time.get_unix_time_from_system()
 	var caught_up := _adopt(store.recover(_clock, legacy_saves))
@@ -57,8 +60,8 @@ func _ready() -> void:
 	garden.time = 0.62 if (hour >= 20 or hour < 6) and state.best_level >= 7 else 0.06
 	get_window().size_changed.connect(_fit)
 	_fit()
+	garden.sync_home(state, true)
 	garden.snek.reset(state.level)
-	garden.sync_decor(state.decor, state.care.bowl > 0, true)
 	_report_recovery()
 	if caught_up:
 		_save()
@@ -163,14 +166,19 @@ func _process(delta: float) -> void:
 	elif garden.critter:
 		snek.curiosity = garden.critter.position
 	garden.bubbles.paused = ui.modal_open()
+	if ui.modal_open():
+		_let_go()
 	snek.toy = garden.bubbles.nearest(snek.face()) if garden.bubbles.running and not garden.bubbles.paused else Vector2.INF
 	snek.advance(dt, feeding, garden.food_positions(), state.tummy > Data.TUMMY_MAX * 0.85)
 	if garden.bubbles.running and not garden.bubbles.paused:
 		garden.bubbles.touch(snek.face(), snek.head_radius() * 0.8, true)
 	bubble_rest = maxf(0.0, bubble_rest - dt)
+	_toasty_rest = maxf(0.0, _toasty_rest - dt)
 	ui.show_bubbles(state.best_level >= Data.BUBBLE_UNLOCK, garden.bubbles, bubble_rest)
 	Sfx.night = garden.night()
 	Sfx.hush = 1.0 if garden.bubbles.running else 0.0
+	Sfx.rain = garden.weather.wet
+	garden.weather.sunny = garden.night() < 0.2
 	if snek.wants_zzz():
 		garden.fx.zzz(snek.face() + Vector2(0.9, -0.9) * snek.head_radius())
 	_sneeze_t -= dt
@@ -179,6 +187,8 @@ func _process(delta: float) -> void:
 		if snek.sneeze():
 			Sfx.play("sneeze")
 	_update_thought()
+	if snek.trail() != "" and randf() < dt * 3.5:
+		garden.fx.trail(snek.trail(), snek.segments[randi() % snek.segments.size()] + Vector2(randf_range(-1, 1), randf_range(-1, 0.4)) * snek.radius)
 
 	_butterfly_t -= dt
 	if _butterfly_t <= 0.0:
@@ -187,9 +197,13 @@ func _process(delta: float) -> void:
 	_critter_t -= dt
 	if _critter_t <= 0.0:
 		_critter_t = randf_range(Data.CRITTER_MIN_GAP, Data.CRITTER_MAX_GAP)
-		var visitor := state.pick_critter(garden.night() > 0.5, randf())
+		var visitor := state.pick_critter(garden.night() > 0.5, randf(), garden.weather.raining)
 		if visitor != "":
 			garden.invite(visitor)
+
+	_rain_t -= dt
+	if _rain_t <= 0.0:
+		_rain()
 
 	_wish_t -= dt
 	if _wish_t <= 0.0:
@@ -204,6 +218,24 @@ func _process(delta: float) -> void:
 		_check_badges()
 		_offer_gift()
 		_save()
+
+
+func _rain() -> void:
+	var seconds := randf_range(Data.RAIN_MIN_SECONDS, Data.RAIN_MAX_SECONDS)
+	_rain_t = seconds + randf_range(Data.RAIN_MIN_GAP, Data.RAIN_MAX_GAP)
+	garden.weather.start(seconds)
+	garden.snek.celebrate()
+	_critter_t = minf(_critter_t, randf_range(8.0, 20.0))  # someone was waiting for this
+	ui.toast("Pitter, patter... it's raining!", Data.SKY, "icons/rain")
+
+
+## Everything glitters for a moment.
+func _rain_over() -> void:
+	for piece: Node2D in garden.pieces.values():
+		if randf() < 0.5:
+			garden.fx.sparkles(piece.position - Vector2(0, 24), 3, Data.WHITE, 24)
+	if garden.weather.sunny:
+		Sfx.play("chime")
 
 
 func _offer_gift() -> void:
@@ -229,6 +261,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 			_stop_stroking()
+			_let_go()
 			garden.snek.pointer = Vector2.INF
 			_save()  # the system may close us without another word
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -240,6 +273,8 @@ func _notification(what: int) -> void:
 func _back() -> void:
 	if ui.modal_open():
 		ui.close_modal()
+	elif garden.arranger.active:
+		_arrange(false)
 	elif not OS.has_feature("web"):
 		_quit()
 
@@ -257,6 +292,22 @@ func _save() -> void:
 
 
 # --- input ---------------------------------------------------------------------------------------
+
+
+## A piece in the hand follows the pointer everywhere, the shop panel included.
+func _input(event: InputEvent) -> void:
+	if ui.modal_open():
+		_let_go()
+	if garden.arranger.held == "":
+		return
+	if event is InputEventMouseMotion:
+		garden.arranger.carry(_to_garden(event.position), ui.panel_rect.has_point(event.position))
+		ui.offer_basket(garden.arranger.over_basket)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_set_down()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -289,6 +340,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_L when debug: _level_up(state.gain_xp(Data.xp_needed(state.level) - state.xp))
 			KEY_B when debug: garden.summon_butterfly()
 			KEY_C when debug: garden.invite(Data.CRITTERS.pick_random().key)
+			KEY_R when debug: _rain()
+			KEY_T when debug: _toasty()
 			KEY_N when debug: garden.time = fposmod(garden.time + 0.1, 1.0)
 
 
@@ -297,7 +350,7 @@ func _to_garden(p: Vector2) -> Vector2:
 
 
 func _slack() -> float:
-	return FINGER_SLACK if DisplayServer.is_touchscreen_available() else 0.0
+	return FINGER_SLACK * garden.zoom if DisplayServer.is_touchscreen_available() else 0.0
 
 
 func _stop_stroking() -> void:
@@ -308,6 +361,9 @@ func _stop_stroking() -> void:
 func _press(p: Vector2) -> void:
 	if garden.bubbles.running and garden.bubbles.touch(p, _slack() + 4.0):
 		pass
+	elif garden.arranger.grab(p, _slack()):
+		Sfx.play("tap")
+		Prefs.buzz(12)
 	elif garden.butterfly and garden.butterfly.hit(p, _slack()):
 		_catch_butterfly()
 	elif garden.gift_hit(p, _slack()):
@@ -325,6 +381,79 @@ func _press(p: Vector2) -> void:
 		_last_pointer = p
 
 
+# --- arranging the home -------------------------------------------------------------------------------
+
+
+func _arrange(on: bool) -> void:
+	if on == garden.arranger.active:
+		return
+	if on:
+		_stop_stroking()
+		garden.arranger.start()
+	else:
+		garden.arranger.stop()
+		_save()
+	ui.set_arranging(on)
+
+
+## Something else needs attention, so a piece in the hand goes back to its place.
+func _let_go() -> void:
+	if garden.arranger.held != "":
+		garden.arranger.cancel()
+		ui.offer_basket(false)
+
+
+func _set_down() -> void:
+	var hand := garden.arranger
+	var id := hand.held
+	var away := hand.over_basket
+	var moved := hand.moved
+	var at := hand.drop()
+	ui.offer_basket(false)
+	if not moved:
+		return
+	garden.keep_places()
+	Sfx.play("plop")
+	Prefs.buzz(12)
+	if away:
+		_put_away(id)
+	else:
+		state.places[id] = garden.plot.offset(at)
+		garden.fx.crumbs(at, Color8(170, 215, 185), 5)
+	ui.rebuild_list()
+
+
+func _put_away(id: String) -> void:
+	garden.keep_places()
+	garden.fx.sparkles(garden.pieces[id].position - Vector2(0, 20), 10, Data.WHITE)
+	state.places[id] = []
+	garden.sync_home(state)
+
+
+## The - and + buttons in the arrange panel. Returns whether there was a piece to move.
+func _move_basket(key: String, count: int) -> bool:
+	var found := state.pieces_of(key, count < 0)
+	if found.is_empty():
+		return false
+	if count < 0:
+		_put_away(found[-1])
+	else:
+		state.places.erase(found[0])
+		garden.sync_home(state)
+	Sfx.play("plop")
+	ui.rebuild_list()
+	return true
+
+
+## Back to automatic spots, with nothing put away.
+func _tidy() -> void:
+	state.places.clear()
+	garden.sync_home(state)
+	garden.settle()
+	Sfx.play("hat")
+	ui.rebuild_list()
+
+
 # --- events ------------------------------------------------------------------------------------------
 
 
@@ -333,6 +462,7 @@ func _boop(p: Vector2) -> void:
 	_pet(p, "boop")
 	garden.snek.booped()
 	garden.fx.popup(garden.snek.face() - Vector2(0, garden.snek.head_radius() * 1.5), "boop!", Data.LILAC_DEEP, 26)
+	_maybe_toasty(Data.TOASTY_BOOP)
 
 
 func _pet(p: Vector2, sound := "pet") -> void:
@@ -410,7 +540,20 @@ func _catch_butterfly() -> void:
 		"feast":
 			feeding.feast()
 			ui.toast("Butterfly feast! Free snacks rain down", Data.BUTTER)
+	_maybe_toasty(Data.TOASTY_BUTTERFLY)
 	_check_badges()
+
+
+## The old arcade joke: now and then someone leans in to approve.
+func _toasty() -> void:
+	_toasty_rest = Data.TOASTY_REST
+	Sfx.play("toasty")
+	ui.toasty()
+
+
+func _maybe_toasty(chance: float) -> void:
+	if _toasty_rest <= 0.0 and randf() < chance:
+		_toasty()
 
 
 func _open_gift() -> void:
@@ -469,6 +612,7 @@ func _bubble_popped(at: Vector2, golden: bool, combo: int, by_snek: bool) -> voi
 		garden.fx.popup(at, "+" + Num.short(value), Data.PINK_DEEP, 28)
 		garden.fx.ring(at, Data.BUTTER, 80)
 		Prefs.buzz(20)
+		_maybe_toasty(Data.TOASTY_GOLDEN)
 	else:
 		Prefs.buzz(8)
 	if by_snek:
@@ -521,6 +665,8 @@ func _check_badges() -> void:
 
 func _on_action(kind: String, key: String, count: int) -> void:
 	var done := true
+	if kind != "mute":
+		_let_go()  # a button pressed with the keyboard may be about to change the home
 	match kind:
 		"mute":
 			Sfx.muted = not Sfx.muted
@@ -543,16 +689,29 @@ func _on_action(kind: String, key: String, count: int) -> void:
 			done = state.buy_decor(key, count)
 			if done:
 				Sfx.play("buy")
-				garden.sync_decor(state.decor, state.care.bowl > 0)
+				var before := state.plot(had - state.decor[key])
+				garden.sync_home(state)
 				if had >= Data.find(Data.DECOR, key).cap:
 					garden.bump(key)
+				if state.plot() > before:
+					_grew()
+				if key == "rock" and had == 0:
+					_toasty()  # it is a warm rock, after all
 				_check_badges()
 		"care":
 			done = state.buy_care(key)
 			if done:
 				Sfx.play("buy")
-				garden.sync_decor(state.decor, state.care.bowl > 0)
+				garden.sync_home(state)
 				ui.toast("%s is now Lv %d" % [Data.find(Data.CARE, key).name, state.care[key]])
+		"arrange":
+			_arrange(count > 0)
+		"basket":
+			done = _move_basket(key, count)
+		"tidy":
+			_tidy()
+		"code":
+			done = _redeem(key)
 		"name":
 			state.name = GameState.tidy_name(key)
 		"skin":
@@ -577,6 +736,36 @@ func _on_action(kind: String, key: String, count: int) -> void:
 	if not done:
 		Sfx.play("deny")
 	ui.refresh(true)
+
+
+## The terrarium reached its next size.
+func _grew() -> void:
+	ui.toast("The terrarium grew into a %s!" % Data.PLOTS[state.plot()].name, Data.MINT, "icons/move")
+	garden.fx.ring(Vector2.ZERO, Data.WHITE, garden.area.size.x * 0.5)
+	garden.snek.celebrate()
+	Sfx.play("badge")
+	Prefs.buzz(30)
+
+
+func _redeem(code: String) -> bool:
+	var before := state.unlocked_skins()
+	var key := state.redeem(code)
+	if key == "":
+		ui.toast("Hmm, that code doesn't open anything.", Data.PEACH)
+		return false
+	state.skin = key
+	_skins_known = state.unlocked_skins()
+	ui.close_modal()
+	_dress()
+	for color: Color in [Data.PINK, Data.BUTTER, Data.MINT, Data.LILAC]:
+		garden.fx.sparkles(garden.snek.face(), 12, color, 110)
+	garden.fx.ring(garden.snek.face(), Data.BUTTER, 160)
+	garden.snek.adore()
+	var skin: String = Data.find(Data.SKINS, key).name
+	ui.toast(("%s is already yours!" if key in before else "A gift just for you: %s!") % skin, Data.BUTTER, "fx/gift")
+	Sfx.play("finale")
+	_save()
+	return true
 
 
 func _dress() -> void:
@@ -604,7 +793,7 @@ func _shed() -> void:
 	_skins_known = state.unlocked_skins()  # the toast below announces the new one
 	garden.bubbles.stop()
 	snek.celebrate()
-	garden.sync_decor(state.decor, false)
+	garden.sync_home(state)
 	garden.remove_critter()
 	var news := "%s has a brand new skin! +%d Shimmer Scales" if state.sheds < Data.SHED_SKINS else "%s feels brand new! +%d Shimmer Scales"
 	ui.toast(news % [state.name, gain], Data.BUTTER, "icons/scale")
@@ -629,18 +818,22 @@ func _import(text: String) -> void:
 
 
 func _reset() -> void:
-	_replace(GameState.new())
+	var fresh := GameState.new()
+	fresh.gifts = state.gifts  # a gift stays a gift
+	_replace(fresh)
 
 
 func _replace(st: GameState) -> void:
 	ui.close_modal()
+	_arrange(false)
+	garden.weather.stop()
 	garden.remove_butterfly()
 	garden.remove_critter()
 	garden.remove_gift()
 	garden.bubbles.stop()
 	_adopt(st)
+	garden.sync_home(st, true)
 	garden.snek.reset(st.level)
-	garden.sync_decor(st.decor, st.care.bowl > 0, true)
 	ui.rebuild_list()
 	_save()
 
@@ -678,6 +871,8 @@ func _update_thought() -> void:
 	_thought_snack.scale = Vector2.ONE * 32.0 / tex.get_width()
 	var side := garden.snek.head_radius() * 1.35
 	var at := garden.snek.face() + Vector2(side, -side * 1.4)
-	if at.x > garden.area.size.x - 30.0:
+	var inside := garden.area.grow(-30.0 * garden.zoom)
+	if at.x > inside.end.x:
 		at.x -= side * 2.0
-	_thought.position = at.clamp(Vector2(30, 30), garden.area.size - Vector2(30, 30))
+	_thought.position = at.clamp(inside.position, inside.end)
+	_thought.scale = Vector2(garden.zoom, garden.zoom)

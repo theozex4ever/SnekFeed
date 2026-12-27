@@ -145,6 +145,8 @@ func _banner(file: String, size: Vector2i, sharp: float, title_at: Vector2, font
 	garden.snek.visible = false
 	garden.fit(Vector2(size), Rect2(Vector2.ZERO, size))
 	garden.scale = Vector2.ONE
+	garden.position = Vector2.ZERO
+	garden._ground.position = Vector2.ZERO
 	garden._ground.size = size
 	garden._scatter.scale = Vector2(garden.scale)
 
