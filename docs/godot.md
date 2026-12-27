@@ -1,7 +1,7 @@
 # Snek Feed in Godot
 
 `godot/` holds version 2 of the game, made with Godot 4.8 (GDScript, Compatibility renderer). It runs in a
-browser, on Linux, Windows and macOS, and on Android in either orientation. The Python game in `snekfeed/`
+browser, on Linux and Windows, and on Android in either orientation. The Python game in `snekfeed/`
 stays as the reference for the original rules.
 
 ## Everyday commands
@@ -19,7 +19,7 @@ python -m http.server -d godot/build/web                    # then open http://l
 ```
 
 Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward, `R` rain, `T` toasty.
-The other presets are `Linux`, `Windows`, `macOS`, `Android` and `Android Play`.
+The other presets are `Linux`, `Windows`, `Android` and `Android Play`.
 
 A few "leaked at exit" lines after the tests are the music player being released on Godot's audio thread.
 They appear only while quitting and do not affect the result.
@@ -121,8 +121,7 @@ the results as artifacts. It publishes nothing. Before a release, raise the vers
 1. Create a project, set *Kind of project* to **HTML**, and upload `snekfeed-web.zip`.
 2. Tick *This file will be played in the browser*. Viewport 1280 x 720, tick *Mobile friendly* with orientation
    *Any*, and *Fullscreen button*. SharedArrayBuffer is not needed: the web build is single-threaded.
-3. Add the desktop zips as downloads. They are not signed by Apple or Microsoft, so macOS and Windows warn on
-   first launch.
+3. Add the desktop zips as downloads. They are not signed by Microsoft, so Windows warns on first launch.
 4. Text, cover and screenshots are in `godot/store/`.
 5. Keep the page as a draft, play it on a real phone in Chrome and Safari with sound on, then publish.
 
