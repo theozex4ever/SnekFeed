@@ -12,6 +12,8 @@ const NUMBERS: Array[String] = [
 	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at", "wand_ready_at",
 ]
 
+static var gift_codes := _read_gift_codes()  ## SHA-256 of a code -> the skin it opens
+
 var hearts := 0.0
 var run_hearts := 0.0  ## earned since the last shed
 var lifetime_hearts := 0.0
@@ -556,14 +558,20 @@ static func gift_code(text: String) -> String:
 	return code
 
 
+static func _read_gift_codes() -> Dictionary:
+	var codes := {}
+	for row in Data.SKINS:
+		if row.has("code"):
+			codes[row.code] = row.key
+	return codes
+
+
 ## Open a gift code. Returns the skin inside, or "" for a code nobody made.
 func redeem(text: String) -> String:
-	var fingerprint := gift_code(text).sha256_text()
-	for row in Data.SKINS:
-		if row.has("code") and row.code == fingerprint:
-			gifts[row.key] = 1
-			return row.key
-	return ""
+	var key: String = gift_codes.get(gift_code(text).sha256_text(), "")
+	if key != "":
+		gifts[key] = 1
+	return key
 
 
 func shed() -> int:

@@ -166,6 +166,8 @@ func _process(delta: float) -> void:
 	elif garden.critter:
 		snek.curiosity = garden.critter.position
 	garden.bubbles.paused = ui.modal_open()
+	if ui.modal_open():
+		_let_go()
 	snek.toy = garden.bubbles.nearest(snek.face()) if garden.bubbles.running and not garden.bubbles.paused else Vector2.INF
 	snek.advance(dt, feeding, garden.food_positions(), state.tummy > Data.TUMMY_MAX * 0.85)
 	if garden.bubbles.running and not garden.bubbles.paused:
@@ -259,7 +261,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 			_stop_stroking()
-			garden.arranger.cancel()
+			_let_go()
 			garden.snek.pointer = Vector2.INF
 			_save()  # the system may close us without another word
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -294,6 +296,8 @@ func _save() -> void:
 
 ## A piece in the hand follows the pointer everywhere, the shop panel included.
 func _input(event: InputEvent) -> void:
+	if ui.modal_open():
+		_let_go()
 	if garden.arranger.held == "":
 		return
 	if event is InputEventMouseMotion:
@@ -390,6 +394,13 @@ func _arrange(on: bool) -> void:
 		garden.arranger.stop()
 		_save()
 	ui.set_arranging(on)
+
+
+## Something else needs attention, so a piece in the hand goes back to its place.
+func _let_go() -> void:
+	if garden.arranger.held != "":
+		garden.arranger.cancel()
+		ui.offer_basket(false)
 
 
 func _set_down() -> void:
@@ -654,6 +665,8 @@ func _check_badges() -> void:
 
 func _on_action(kind: String, key: String, count: int) -> void:
 	var done := true
+	if kind != "mute":
+		_let_go()  # a button pressed with the keyboard may be about to change the home
 	match kind:
 		"mute":
 			Sfx.muted = not Sfx.muted

@@ -13,7 +13,7 @@ var moved := false
 var _garden: Garden
 var _node: Node2D
 var _grip := Vector2.ZERO  # from the finger to the piece
-var _from := Vector2.ZERO
+var _finger := Vector2.ZERO  # where it picked the piece up
 var _t := 0.0
 
 
@@ -46,8 +46,9 @@ func grab(p: Vector2, slack := 0.0) -> bool:
 	if held == "":
 		return false
 	_node = _garden.pieces[held]
-	_from = _node.position
-	_grip = _from - p
+	_finger = p
+	_grip = _node.position - p
+	_garden.place()  # the others stop walking
 	moved = false
 	over_basket = false
 	_node.z_index = 2 if _node.get_parent().z_index > 0 else 5
@@ -57,20 +58,22 @@ func grab(p: Vector2, slack := 0.0) -> bool:
 
 
 func carry(p: Vector2, basket := false) -> void:
-	var to := _garden.plot.keep_in(p + _grip, Plot.key_of(held))
-	if not moved and not basket and to.distance_to(_from) < TAP:
+	if not moved and not basket and p.distance_to(_finger) < TAP:
 		return
 	moved = true
 	over_basket = basket
-	_node.position = to
+	_node.position = _garden.plot.keep_in(p + _grip, Plot.key_of(held))
 	_node.modulate.a = 0.45 if basket else 1.0
 
 
-## Set the piece down. Returns its position, for saving.
+## Set the piece down, or back in its place if it hardly moved. Returns its position, for saving.
 func drop() -> Vector2:
 	var node := _node
 	_node = null
 	held = ""
+	over_basket = false
+	if not moved:
+		_garden.place()
 	node.z_index = 0
 	node.modulate.a = 1.0
 	node.create_tween().tween_property(node, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
@@ -80,7 +83,7 @@ func drop() -> Vector2:
 ## Put whatever is held back where it was.
 func cancel() -> void:
 	if held != "":
-		_node.position = _from
+		moved = false
 		drop()
 
 

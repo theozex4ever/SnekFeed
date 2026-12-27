@@ -431,6 +431,77 @@ func test_arranging_the_home() -> void:
 	await close()
 
 
+func test_a_reset_home_still_fits_after_turning_the_phone() -> void:
+	await boot(func(st: GameState) -> void:
+		st.decor.house = 1
+		st.decor.pebble = 3
+		st.places = {"house:0": [0.3, 0.3], "pebble:0": [-0.2, 0.1], "pebble:1": [0.1, 0.2], "pebble:2": [0.0, -0.2]})
+	var garden: Garden = game.garden
+	game.ui.action.emit("arrange", "", 1)
+	game.ui.action.emit("tidy", "", 1)
+	await tree.create_timer(0.1).timeout
+	garden.fit(Vector2(540, 1170), Rect2(10, 170, 520, 480))
+	await tree.create_timer(0.8).timeout
+	for id: String in garden.pieces:
+		eq(garden.pieces[id].position, garden.plot.spot(id, {}), id + " stands in its new spot, not on its way to an old one")
+
+	game.ui.action.emit("tidy", "", 1)
+	var house: Vector2 = garden.pieces["house:0"].position
+	ok(garden.arranger.grab(house - Vector2(0, 40)), "caught while walking")
+	garden.arranger.carry(house + Vector2(60, 0))
+	var held: Vector2 = garden.pieces["house:0"].position
+	await tree.create_timer(0.8).timeout
+	eq(garden.pieces["house:0"].position, held, "a held piece stays in the hand")
+	await close()
+
+
+func test_an_imported_home_is_shown_as_saved() -> void:
+	await boot(func(st: GameState) -> void:
+		st.decor.house = 1
+		st.places = {"house:0": [0.3, 0.2]})
+	var st := GameState.new(0.0)
+	st.decor.house = 1
+	st.places = {"house:0": [-0.3, -0.1]}
+	game._import(SaveStore.export_text(st))
+	var garden: Garden = game.garden
+	eq(garden.pieces["house:0"].position, garden.plot.spot("house:0", game.state.places), "the house moves over")
+	ok(garden.pieces["house:0"].position.x < 0.0, "to the other side")
+	await close()
+
+
+func test_a_drag_ends_when_something_else_opens() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 20
+		st.decor.house = 1)
+	var garden: Garden = game.garden
+	game.ui.action.emit("arrange", "", 1)
+	var house: Vector2 = garden.pieces["house:0"].position
+	var move := InputEventMouseMotion.new()
+	move.position = game.ui.panel_rect.get_center()
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = move.position
+	for interrupt: Callable in [
+		func() -> void: game.ui.open_journal(),
+		func() -> void: game.ui.action.emit("basket", "house", 1),
+		func() -> void: game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT),
+	]:
+		ok(garden.arranger.grab(house - Vector2(0, 40)), "in hand")
+		game._input(move)
+		ok(garden.arranger.over_basket and game.ui._basket_offered, "over the panel")
+		interrupt.call()
+		game._input(move)
+		game._input(up)
+		eq([garden.arranger.held, garden.pieces["house:0"].position, game.state.places], ["", house, {}], "back where it was")
+		eq(game.ui._basket_offered, false, "and the panel stops offering")
+		game.ui.close_modal()
+	ok(garden.arranger.grab(house - Vector2(0, 40)), "in hand")
+	game.ui.action.emit("basket", "house", -1)
+	eq([garden.arranger.held, garden.pieces.has("house:0")], ["", false], "putting the held piece away with a button is safe")
+	play(0.2)
+	await close()
+
+
 func test_places_survive_a_shed_and_growth_keeps_them() -> void:
 	await boot(func(st: GameState) -> void:
 		st.level = 20
@@ -497,11 +568,16 @@ func test_a_gift_code_dresses_snek_and_outlives_a_reset() -> void:
 	eq([game.state.skin, game.ui.modal_open()], ["mint", true], "a wrong code changes nothing")
 	game.ui._pick_tab("shed")
 	var tiles: int = game.ui._list.find_children("*", "SkinPreview", true, false).size()
-	game.state.gifts.gold_dragon = 1
-	game.ui.rebuild_list()
+	# A made-up code, so the real ones stay out of the repository.
+	var codes: Dictionary = GameState.gift_codes.duplicate()
+	GameState.gift_codes["TESTGIFT1".sha256_text()] = "gold_dragon"
+	game.ui._open("settings")
+	game.ui.action.emit("code", " test-gift-1", 1)
+	GameState.gift_codes = codes
+	eq([game.state.skin, game.state.gifts.gold_dragon, game.state.gifts.mermaid], ["gold_dragon", 1, 0], "the right code opens its own gift")
+	eq([game.garden.snek.trail(), game.ui.modal_open()], ["spark", false], "and Snek wears it at once")
+	eq(SaveStore.new(SAVE).recover(Time.get_unix_time_from_system()).skin, "gold_dragon", "saved at once")
 	eq(game.ui._list.find_children("*", "SkinPreview", true, false).size(), tiles + 1, "gift skins show up only once opened")
-	game.ui.action.emit("skin", "gold_dragon", 1)
-	eq([game.state.skin, game.garden.snek.trail()], ["gold_dragon", "spark"], "worn")
 	play(3.0)
 	game._reset()
 	ok("gold_dragon" in game.state.unlocked_skins(), "starting over keeps the gift")

@@ -49,6 +49,7 @@ var _places := {}  # GameState.places, shared so that new pieces can be given a 
 var _size := -1  # which of Data.PLOTS the garden has, or is growing towards
 var _grown := 1.0
 var _growth: Tween
+var _settling: Tween
 var _glows: Array[Dictionary] = []
 var _ponds: Array[Node2D] = []
 var _noise := NoiseTexture2D.new()
@@ -175,9 +176,7 @@ func _frame(reshaped := false) -> void:
 	_petals.emission_rect_extents = area.size * Vector2(0.45, 0.4)
 	if reshaped:
 		arranger.cancel()
-	for id: String in pieces:
-		if id != arranger.held:
-			pieces[id].position = plot.spot(id, _places)
+	place()
 	if gift:
 		gift.position = plot.keep_in(gift.position, "bowl")
 	for id: int in foods:
@@ -247,8 +246,10 @@ func random_drop_point() -> Vector2:
 
 
 ## Match the drawn pieces to what is owned and where it was put, and grow the terrarium to suit.
-## New pieces pop in unless `quiet`. In an arranged home they are given a clear place of their own.
+## New pieces pop in unless `quiet`, which is for a whole other save. In an arranged home they are given a clear place of their own.
 func sync_home(st: GameState, quiet := false) -> void:
+	if _settling and _settling.is_valid():
+		place()  # some of the walking pieces may be about to go
 	_places = st.places
 	_grow_to(st.plot(), quiet)
 	var wanted := st.home_pieces()
@@ -267,6 +268,8 @@ func sync_home(st: GameState, quiet := false) -> void:
 		pieces[id] = item
 		if not quiet:
 			_pop_in(item)
+	if quiet:
+		place()
 	_petals.emitting = st.decor.tree > 0 and not Prefs.calm
 
 
@@ -279,14 +282,25 @@ func keep_places() -> void:
 	plot.resize(_grown)
 
 
-## Walk every piece to where it belongs, for when the arrangement changed as a whole.
-func settle() -> void:
+## Every piece straight to where it belongs, except the one in the player's hand.
+func place() -> void:
+	if _settling:
+		_settling.kill()
 	for id: String in pieces:
-		var to := plot.spot(id, _places)
-		if Prefs.calm:
-			pieces[id].position = to
-		else:
-			create_tween().tween_property(pieces[id], "position", to, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if id != arranger.held:
+			pieces[id].position = plot.spot(id, _places)
+
+
+## The same at a walk, for when the arrangement changed as a whole.
+func settle() -> void:
+	if Prefs.calm or pieces.is_empty():
+		place()
+		return
+	if _settling:
+		_settling.kill()
+	_settling = create_tween().set_parallel()
+	for id: String in pieces:
+		_settling.tween_property(pieces[id], "position", plot.spot(id, _places), 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 ## The drawn pieces of one kind.
