@@ -110,8 +110,6 @@ static func legacy_paths() -> Array[String]:
 			return ["user://snekfeed/save.json"]
 		"Windows":
 			return [OS.get_environment("APPDATA").path_join("snekfeed/save.json")]
-		"macOS":
-			return [OS.get_environment("HOME").path_join("Library/Application Support/snekfeed/save.json")]
 		"Linux":
 			var root := OS.get_environment("XDG_DATA_HOME")
 			if root == "":

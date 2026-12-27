@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   desktop-and-web:
-    name: Web, Linux, Windows, macOS
+    name: Web, Linux, Windows
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -26,16 +26,14 @@ jobs:
           godot --headless --path godot -s res://tests/run.gd
       - name: Export
         run: |
-          mkdir -p godot/build/{web,linux,windows,macos} out
+          mkdir -p godot/build/{web,linux,windows} out
           godot --headless --path godot --export-release Web build/web/index.html
           godot --headless --path godot --export-release Linux build/linux/SnekFeed.x86_64
           godot --headless --path godot --export-release Windows build/windows/SnekFeed.exe
-          godot --headless --path godot --export-release macOS build/macos/SnekFeed.zip
           # itch.io wants index.html at the top of the archive.
           (cd godot/build/web && zip -qr "$GITHUB_WORKSPACE/out/snekfeed-web.zip" .)
           (cd godot/build/linux && zip -q "$GITHUB_WORKSPACE/out/snekfeed-linux.zip" SnekFeed.x86_64)
           (cd godot/build/windows && zip -q "$GITHUB_WORKSPACE/out/snekfeed-windows.zip" SnekFeed.exe)
-          mv godot/build/macos/SnekFeed.zip out/snekfeed-macos.zip
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -51,7 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"

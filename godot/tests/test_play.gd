@@ -257,12 +257,16 @@ func test_bubble_time() -> void:
 	var bubbles: Bubbles = game.garden.bubbles
 	game.ui._wand.pressed.emit()
 	ok(bubbles.running, "bubbles fly")
+	var tried := false
 	var tapped := 0
 	for i in 60 * 30:
 		game._process(1.0 / 30.0)
 		bubbles.advance(1.0 / 30.0)
-		if i == 60 and not bubbles._bubbles.is_empty():
-			var b: Bubbles.Bubble = bubbles._bubbles[-1]
+		# Snek pops bubbles too, so tap one that is still whole.
+		var whole := bubbles._bubbles.filter(func(x: Bubbles.Bubble) -> bool: return x.gone < 0.0)
+		if i >= 60 and not tried and not whole.is_empty():
+			tried = true
+			var b: Bubbles.Bubble = whole[-1]
 			b.age = 1.0
 			var before := bubbles.count
 			click(b.pos * game.garden.scale + game.garden.position)
