@@ -383,8 +383,6 @@ def default_save_path() -> str:
         return os.path.join(android, "snekfeed", "save.json")
     if sys.platform == "win32":
         root = os.environ.get("APPDATA", os.path.expanduser("~"))
-    elif sys.platform == "darwin":
-        root = os.path.expanduser("~/Library/Application Support")
     else:
         root = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
     return os.path.join(root, "snekfeed", "save.json")

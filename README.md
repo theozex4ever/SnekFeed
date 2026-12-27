@@ -59,7 +59,7 @@ keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass a
 base64 < debug.keystore | tr -d '\n' | gh secret set ANDROID_DEBUG_KEYSTORE_BASE64
 ```
 
-To build it yourself, use [Buildozer](https://buildozer.readthedocs.io/) on Linux, macOS or WSL. On Ubuntu:
+To build it yourself, use [Buildozer](https://buildozer.readthedocs.io/) on Linux or WSL. On Ubuntu:
 
 ```sh
 sudo apt install -y git zip unzip openjdk-17-jdk autoconf automake autopoint libtool libltdl-dev \
@@ -86,7 +86,7 @@ The game autosaves every 30 seconds and on exit. On Android it also saves when t
 and the home keeps earning while you're away (the same 50% for up to 8 hours as offline progress),
 so the welcome-back card greets you when you return.
 Saves go to `~/.local/share/snekfeed/save.json` on Linux, `%APPDATA%\snekfeed` on Windows,
-`~/Library/Application Support/snekfeed` on macOS, and the app's private storage on Android.
+and the app's private storage on Android.
 Malformed saves are kept in a sibling `save.json.rejected-*.bak` before starting fresh.
 If a save cannot be read, has an unsupported version, or cannot be backed up,
 the game warns you and protects the existing file by disabling saving for that session.
@@ -165,7 +165,7 @@ Tool settings (ruff, mypy, pytest, coverage) all live in `pyproject.toml`.
 | Job | What it guards |
 | --- | --- |
 | Lint, format and types | `ruff check`, `ruff format --check` and `mypy` |
-| Test | pytest with branch coverage on Linux for Python 3.10 to 3.13, plus Windows and macOS on 3.10 and 3.13 |
+| Test | pytest with branch coverage on Linux for Python 3.10 to 3.13, plus Windows on 3.10 and 3.13 |
 | Test (oldest supported pygame) | the `pygame>=2.6.1` promise, by running the suite on pygame 2.6.1 |
 | Boot the game | `Game().run()` starts, handles a quit event, saves and exits 0 |
 | Godot game | the Godot project imports from a clean checkout, passes its tests and exports for the web |
