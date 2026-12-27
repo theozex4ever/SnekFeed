@@ -36,6 +36,8 @@ var critters := {}  ## critter key -> times greeted
 var hats := {}  ## hat key -> 1 once owned
 var hat := ""
 var achievements := {}  ## achievement key -> 1 once unlocked
+var gifts := {}  ## gift skin key -> 1 once its code was entered
+var places := {}  ## arranged home piece -> [x, y] from Plot, or [] while it is put away. Empty until the player arranges.
 var name := "Snek"
 var visits := 0  ## daily presents opened
 var gift_day := 0  ## local day number of the last present
@@ -54,6 +56,7 @@ func _init(now := -1.0) -> void:
 	critters = _zeroes(Data.CRITTERS)
 	hats = _zeroes(Data.HATS)
 	achievements = _zeroes(Data.ACHIEVEMENTS)
+	gifts = _zeroes(Data.SKINS.filter(func(s: Dictionary) -> bool: return s.has("code")))
 
 
 static func _zeroes(table: Array[Dictionary]) -> Dictionary:
@@ -279,6 +282,42 @@ func buy_decor(key: String, count := 1) -> bool:
 	return true
 
 
+## Which of Data.PLOTS the home has grown into, or would with `more` items. Put away items count.
+func plot(more := 0) -> int:
+	var owned := _total(decor) + more
+	var at := 0
+	while at + 1 < Data.PLOTS.size() and owned >= Data.PLOTS[at + 1].items:
+		at += 1
+	return at
+
+
+# --- arranging --------------------------------------------------------------------
+
+
+## Every piece the garden can draw right now, put away or not.
+func home_pieces() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for d in Data.DECOR:
+		for i in mini(decor[d.key], d.cap):
+			out.append(Plot.id(d.key, i))
+	if care.bowl > 0:
+		out.append(Plot.BOWL)
+	return out
+
+
+func is_put_away(id: String) -> bool:
+	return places.has(id) and places[id].is_empty()
+
+
+## The pieces of one kind that stand in the garden (`out`) or wait in the basket.
+func pieces_of(key: String, out: bool) -> Array[String]:
+	var found: Array[String] = []
+	for id in home_pieces():
+		if Plot.key_of(id) == key and is_put_away(id) != out:
+			found.append(id)
+	return found
+
+
 # --- care -------------------------------------------------------------------------
 
 
@@ -344,12 +383,12 @@ func critter_invited(key: String, night: bool) -> bool:
 
 
 ## Critters whose favorite decor is here. Returns "" when nobody would come.
-func pick_critter(night: bool, roll: float) -> String:
+func pick_critter(night: bool, roll: float, rain := false) -> String:
 	var pool: Array[String] = []
 	for c in Data.CRITTERS:
 		if critter_invited(c.key, night):
 			# Someone new is three times as likely, so the journal fills steadily.
-			for _i in (1 if critters[c.key] > 0 else 3):
+			for _i in (1 if critters[c.key] > 0 else 3) * (Data.RAIN_VISITS if rain and c.get("rain", false) else 1):
 				pool.append(c.key)
 	return "" if pool.is_empty() else pool[mini(int(roll * pool.size()), pool.size() - 1)]
 
@@ -496,9 +535,35 @@ func unlocked_skins() -> PackedStringArray:
 	var out: PackedStringArray = []
 	for i in Data.SKINS.size():
 		var row := Data.SKINS[i]
-		if i <= sheds if i < Data.SHED_SKINS else stat(row.stat) >= row.goal:
+		var have: bool
+		if i < Data.SHED_SKINS:
+			have = i <= sheds
+		elif row.has("code"):
+			have = gifts[row.key] > 0
+		else:
+			have = stat(row.stat) >= row.goal
+		if have:
 			out.append(row.key)
 	return out
+
+
+## A gift code as typed, without the case, spaces and dashes people get wrong.
+static func gift_code(text: String) -> String:
+	var code := ""
+	for c in text.to_upper():
+		if c >= "0" and c <= "9" or c >= "A" and c <= "Z":
+			code += c
+	return code
+
+
+## Open a gift code. Returns the skin inside, or "" for a code nobody made.
+func redeem(text: String) -> String:
+	var fingerprint := gift_code(text).sha256_text()
+	for row in Data.SKINS:
+		if row.has("code") and row.code == fingerprint:
+			gifts[row.key] = 1
+			return row.key
+	return ""
 
 
 func shed() -> int:
@@ -518,6 +583,9 @@ func shed() -> int:
 	wish = ""
 	decor = _zeroes(Data.DECOR)
 	care = _zeroes(Data.CARE)
+	for id: String in places.keys():  # bought again, everything returns to where it stood
+		if is_put_away(id):
+			places.erase(id)
 	frenzy_left = 0.0
 	bowl_timer = 0.0
 	return gain
@@ -547,11 +615,12 @@ func to_dict() -> Dictionary:
 		d[key] = get(key)
 	for key in _tables():
 		d[key] = get(key).duplicate()
+	d.places = places.duplicate(true)
 	return d
 
 
 static func _tables() -> Array[String]:
-	return ["decor", "care", "eaten", "critters", "hats", "achievements"]
+	return ["decor", "care", "eaten", "critters", "hats", "achievements", "gifts"]
 
 
 ## Decode a version 1 (Python) or 2 save. Returns {state} or {error, unsupported}.
@@ -586,6 +655,16 @@ static func from_dict(data: Variant, now := -1.0) -> Dictionary:
 				if not _is_count(data[key][item]):
 					return _bad("%s.%s must be a whole number" % [key, item])
 				target[item] = int(data[key][item])
+	if data.has("places"):
+		if data.places is not Dictionary:
+			return _bad("places must be an object")
+		for id: String in data.places:
+			if not Plot.exists(id):
+				continue
+			var at: Variant = data.places[id]
+			if at is not Array or at.size() not in [0, 2] or not at.all(Plot.is_offset):
+				return _bad("places.%s must be two small numbers or empty" % id)
+			st.places[id] = at.map(Plot.rounded)  # reading a number can be off in the last digit
 	for key: String in ["skin", "hat", "name"]:
 		if data.has(key):
 			if data[key] is not String:
@@ -596,7 +675,7 @@ static func from_dict(data: Variant, now := -1.0) -> Dictionary:
 	for c in Data.CARE:
 		if st.care[c.key] > c.max:
 			return _bad("care.%s exceeds its maximum" % c.key)
-	for key: String in ["hats", "achievements"]:
+	for key: String in ["hats", "achievements", "gifts"]:
 		for item: String in st.get(key):
 			if st.get(key)[item] > 1:
 				return _bad("%s.%s can only be owned once" % [key, item])

@@ -359,7 +359,7 @@ func test_wardrobe_rows_have_art_and_a_way_to_get_them() -> void:
 		var skin := Data.SKINS[i]
 		var art := "res://art/heads/pixel/%s.png" if SnekFace.is_pixel(skin) else "res://art/heads/%s.svg"
 		ok(ResourceLoader.exists(art % skin.key), "head art for " + skin.key)
-		eq(skin.has("goal"), i >= Data.SHED_SKINS, skin.key + " comes from a shed or a goal")
+		eq(int(skin.has("goal")) + int(skin.has("code")), int(i >= Data.SHED_SKINS), skin.key + " comes from a shed, a goal or a gift code, never two of them")
 		if skin.get("tail", false):
 			ok(ResourceLoader.exists("res://art/tails/%s.svg" % skin.key), "tail art for " + skin.key)
 	for hat in Data.HATS:
@@ -369,6 +369,29 @@ func test_wardrobe_rows_have_art_and_a_way_to_get_them() -> void:
 		if row.has("goal"):
 			ok(Data.STAT_WORDS.has(row.stat), "words for " + row.stat)
 			ok(state().stat(row.stat) < row.goal, row.key + " starts locked")
+
+
+func test_gift_skins_open_only_with_their_code() -> void:
+	var st := state({sheds = 99, pets = 1e6, snacks_eaten = 1e6, bubbles = 1e6, best_combo = 999, butterflies = 999, best_level = 40, visits = 99})
+	var gifts := Data.SKINS.filter(func(s: Dictionary) -> bool: return s.has("code"))
+	eq(gifts.size(), 2, "two gifts")
+	for skin in gifts:
+		ok(skin.key not in st.unlocked_skins(), "no amount of playing opens " + skin.key)
+		ok(skin.code.length() == 64 and skin.code.is_valid_hex_number(), skin.key + " stores a fingerprint, not the code")
+	for wrong: String in ["", " ", "GOLD", "mermaid", gifts[0].code]:
+		eq(st.redeem(wrong), "", "refuses '%s'" % wrong)
+	st.gifts.mermaid = 1
+	st.skin = "mermaid"
+	var back: GameState = GameState.from_dict(st.to_dict(), 0.0).state
+	eq([back.skin, back.gifts.mermaid, back.gifts.gold_dragon], ["mermaid", 1, 0], "a gift is saved")
+	ok(GameState.from_dict({gifts = {mermaid = 2}}).has("error"), "owned once")
+
+
+func test_gift_codes_forgive_typing() -> void:
+	# A made-up gift, so the real codes stay out of the repository.
+	var row := {key = "test", code = "AB12CD".sha256_text()}
+	for text: String in ["AB12-CD", " ab12cd ", "ab-12 cd", "Ab12\u2013cD"]:
+		eq(GameState.gift_code(text).sha256_text(), row.code, "reads '%s'" % text)
 
 
 func test_earned_hats_are_never_for_sale() -> void:
@@ -401,3 +424,100 @@ func test_bubbles_pay_like_pets_and_a_full_show_pays_in_full() -> void:
 	near(st.finish_bubbles(0), 0.0, "nothing popped")
 	near(st.finish_bubbles(Data.BUBBLE_FULL * 3), Data.BUBBLE_FINISH_PETS, "capped at a full show")
 	near(st.mood, Data.BUBBLE_MOOD, "a happier Snek")
+
+
+# --- terrarium & arranging ------------------------------------------------------------------
+
+
+func test_terrarium_grows_with_the_home() -> void:
+	for i in range(1, Data.PLOTS.size()):
+		ok(Data.PLOTS[i].items > Data.PLOTS[i - 1].items and Data.PLOTS[i].area > Data.PLOTS[i - 1].area, "size %d is a step up" % i)
+	eq(Data.PLOTS[0].items, 0, "an empty home has a size")
+	var st := state({level = 20})
+	eq(st.plot(), 0, "starts small")
+	st.decor.pebble = Data.PLOTS[1].items - 1
+	eq([st.plot(), st.plot(1)], [0, 1], "one more item grows it")
+	st.decor.fern = 1
+	eq(st.plot(), 1, "any kind counts")
+	st.decor.pebble = 9999
+	eq(st.plot(), Data.PLOTS.size() - 1, "and stops at the largest")
+	st.shed()
+	eq(st.plot(), 0, "a tiny Snek gets a cozy home again")
+
+
+func furnished(free := Vector2(800, 600), size := 0) -> Plot:
+	var plot := Plot.new()
+	plot.shape(free)
+	plot.resize(Plot.width(size))
+	return plot
+
+
+func every_piece() -> Array[String]:
+	var ids: Array[String] = [Plot.BOWL]
+	for d in Data.DECOR:
+		for i: int in d.cap:
+			ids.append(Plot.id(d.key, i))
+	return ids
+
+
+func test_every_piece_has_a_spot_inside_every_garden() -> void:
+	for free: Vector2 in [Vector2(800, 600), Vector2(520, 480), Vector2(1500, 500), Vector2(500, 1100)]:
+		for size in Data.PLOTS.size():
+			var plot := furnished(free, size)
+			ok(absf(plot.area.get_area() / (Plot.WORLD_AREA * Data.PLOTS[size].area) - 1.0) < 1e-3, "the same room on every screen")
+			for id in every_piece():
+				ok(plot.area.has_point(plot.spot(id, {})), "%s size %d %s automatic" % [free, size, id])
+				ok(plot.area.has_point(plot.spot(id, {id: [1.9, -1.9]})), "%s size %d %s far out" % [free, size, id])
+
+
+func test_arranged_pieces_stay_put_while_the_garden_grows() -> void:
+	var small := furnished(Vector2(800, 600), 1)
+	var places := {"house:0": small.offset(Vector2(-120, 40)), "mush:2": small.offset(Vector2(210, -90))}
+	for size in range(1, Data.PLOTS.size()):
+		var plot := furnished(Vector2(800, 600), size)
+		ok(plot.spot("house:0", places).distance_to(Vector2(-120, 40)) < 0.2, "house at size %d" % size)
+		ok(plot.spot("mush:2", places).distance_to(Vector2(210, -90)) < 0.2, "mushroom at size %d" % size)
+	var auto := furnished(Vector2(800, 600), 5)
+	ok(auto.spot("house:0", {}).length() > small.spot("house:0", {}).length() * 1.2, "automatic spots spread out")
+	var turned := furnished(Vector2(500, 900), 1)
+	ok(turned.area.has_point(turned.spot("house:0", places)), "still inside after turning the phone")
+
+
+func test_new_pieces_find_room() -> void:
+	var plot := furnished(Vector2(800, 600), 2)
+	var taken: Array[Vector3] = [Plot.footprint(Vector2(0, 0), "house")]
+	var p := plot.clear_spot(Vector2.ZERO, "mush", taken)
+	var me := Plot.footprint(p, "mush")
+	ok(Vector2(me.x, me.y).distance_to(Vector2(taken[0].x, taken[0].y)) >= me.z + taken[0].z, "beside the house, not in it")
+	ok(p.length() < 160.0, "but close by: %s" % p)
+	for x in range(-600, 601, 40):
+		for y in range(-600, 601, 40):
+			taken.append(Vector3(x, y, 40))
+	ok(plot.area.has_point(plot.clear_spot(Vector2.ZERO, "mush", taken)), "a packed garden still takes it")
+
+
+func test_put_away_pieces_still_earn_and_return_after_a_shed() -> void:
+	var st := state({level = 20})
+	st.decor.pebble = 3
+	st.decor.house = 1
+	st.care.bowl = 1
+	eq(st.home_pieces(), PackedStringArray(["pebble:0", "pebble:1", "pebble:2", "house:0", "bowl:0"]), "what the garden draws")
+	var rate := st.base_rate()
+	st.places = {"pebble:1": [], "pebble:2": [0.25, -0.1], "house:0": [0.1, 0.1]}
+	eq([st.pieces_of("pebble", true), st.pieces_of("pebble", false)], [["pebble:0", "pebble:2"], ["pebble:1"]], "out and away")
+	eq([st.base_rate(), st.plot()], [rate, 1], "the basket costs nothing")
+	st.shed()
+	eq(st.places, {"pebble:2": [0.25, -0.1], "house:0": [0.1, 0.1]}, "places are remembered, the basket is emptied")
+
+
+func test_rain_lovers_come_more_often_in_the_rain() -> void:
+	var st := state()
+	st.decor.fern = 3
+	st.decor.pebble = 5
+	var snails := func(rain: bool) -> int:
+		var n := 0
+		for i in 100:
+			n += int(st.pick_critter(false, i / 100.0, rain) == "snail")
+		return n
+	eq([snails.call(false), snails.call(true)], [50, 80], "snails out of 100 visits")
+	eq(state().pick_critter(true, 0.0, true), "", "rain alone invites nobody")

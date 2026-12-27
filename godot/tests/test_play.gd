@@ -44,6 +44,27 @@ func click(at: Vector2) -> void:
 		game._unhandled_input(e)
 
 
+func on_screen(p: Vector2) -> Vector2:
+	return p * game.garden.scale + game.garden.position
+
+
+## Pick up the piece at one screen position and let go at another, like a finger would.
+func drag(from: Vector2, to: Vector2) -> void:
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = from
+	game._unhandled_input(down)
+	for i in 5:
+		var m := InputEventMouseMotion.new()
+		m.position = from.lerp(to, (i + 1) / 5.0)
+		game._input(m)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = to
+	game._input(up)
+
+
 func on_snek() -> Vector2:
 	return game.garden.snek.head() * game.garden.scale + game.garden.position
 
@@ -99,8 +120,8 @@ func test_every_tab_purchase_and_dialog() -> void:
 			r.pressed.emit()
 	for d in Data.DECOR:
 		eq(game.state.decor[d.key], 1, "bought " + d.key)
-		eq(game.garden._shown[d.key].size(), 1, "drawn " + d.key)
-	ok(game.garden._bowl != null, "bowl appears")
+		eq(game.garden.shown(d.key).size(), 1, "drawn " + d.key)
+	ok(game.garden.pieces.has(Plot.BOWL), "bowl appears")
 	game.ui.bulk = 10
 	game.ui._pick_tab("decor")
 	game.ui.refresh(true)
@@ -132,7 +153,7 @@ func test_shed_needs_two_presses_and_resets_the_garden() -> void:
 	eq(game.state.sheds, 0, "first press only asks")
 	game.ui._shed_button.pressed.emit()
 	eq([game.state.sheds, game.state.level, game.state.skin], [1, 1, "peach"], "shed")
-	eq(game.garden._shown.pebble.size(), 0, "garden cleared")
+	eq(game.garden.shown("pebble").size(), 0, "garden cleared")
 	eq(SaveStore.new(SAVE).recover(Time.get_unix_time_from_system()).sheds, 1, "saved at once")
 	await close()
 
@@ -195,12 +216,12 @@ func test_import_and_reset() -> void:
 	st.level = 12
 	st.decor.house = 1
 	game._import(SaveStore.export_text(st))
-	eq([game.state.level, game.garden._shown.house.size(), game.garden.snek.level], [12, 1, 12], "imported")
+	eq([game.state.level, game.garden.shown("house").size(), game.garden.snek.level], [12, 1, 12], "imported")
 	ok(game.state.hearts < 1000.0, "moving a save is not time away")
 	game._import("nonsense")
 	eq(game.state.level, 12, "a bad code changes nothing")
 	game._reset()
-	eq([game.state.level, game.garden._shown.house.size()], [1, 0], "started over")
+	eq([game.state.level, game.garden.shown("house").size()], [1, 0], "started over")
 	await close()
 
 
@@ -265,7 +286,9 @@ func test_boop_and_every_outfit() -> void:
 		st.best_combo = 40
 		st.butterflies = 15
 		st.best_level = 30
-		st.visits = 7)
+		st.visits = 7
+		for gift: String in st.gifts:
+			st.gifts[gift] = 1)
 	var snek: Snek = game.garden.snek
 	click((snek.face() + Vector2(0, snek.head_radius() * 0.2)) * game.garden.scale + game.garden.position)
 	ok(snek._booped > 0.0 and game.state.pets == 1001, "booped, and it counts as a pet")
@@ -351,4 +374,169 @@ func test_purr_starts_on_the_second_pet() -> void:
 	ok(Sfx.purring, "stroking purrs")
 	click(Vector2(-500, -500))
 	ok(not Sfx.purring, "and stops with the hand")
+	await close()
+
+
+func test_arranging_the_home() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 20
+		st.hearts = 1e12
+		st.decor.house = 1
+		st.decor.pond = 1
+		st.decor.pebble = 3)
+	var garden: Garden = game.garden
+	var house: Vector2 = garden.pieces["house:0"].position
+	drag(on_screen(house - Vector2(0, 40)), on_screen(house + Vector2(100, 20)))
+	eq([garden.pieces["house:0"].position, game.state.places], [house, {}], "nothing moves in normal play")
+
+	game.ui._pick_tab("decor")
+	game.ui.action.emit("arrange", "", 1)
+	click(on_screen(house - Vector2(0, 40)))
+	game._input(InputEventMouseMotion.new())
+	garden.arranger.cancel()
+	eq(game.state.places, {}, "a tap is not a move")
+	var pebble: Vector2 = garden.pieces["pebble:0"].position
+	drag(on_screen(house - Vector2(0, 40)), on_screen(house + Vector2(200, 60)))
+	ok(garden.pieces["house:0"].position.distance_to(house + Vector2(200, 100)) < 1.0, "the house follows the finger: %s from %s" % [garden.pieces["house:0"].position, house])
+	eq(game.state.places.size(), garden.pieces.size(), "from now on everything has a place")
+	ok(garden.pieces["pebble:0"].position.distance_to(pebble) < 1.0, "and nothing else moved")
+
+	var pond: Vector2 = garden.pieces["pond:0"].position
+	drag(on_screen(pond), game.ui.panel_rect.get_center())
+	eq([garden.pieces.has("pond:0"), game.state.places["pond:0"], game.state.decor.pond], [false, [], 1], "dropped on the panel, put away, still owned")
+	game.ui.action.emit("basket", "pond", 1)
+	ok(garden.pieces.has("pond:0") and not game.state.is_put_away("pond:0"), "and back out")
+	game.ui.action.emit("basket", "pebble", -1)
+	eq(garden.shown("pebble").size(), 2, "one pebble away with the button")
+	eq(game._move_basket("fern", 1), false, "nothing to bring back")
+	drag(on_screen(garden.pieces["house:0"].position - Vector2(0, 40)), Vector2(-4000, -4000))
+	ok(garden.area.has_point(garden.pieces["house:0"].position), "pieces cannot leave the garden")
+
+	game._back()
+	ok(not garden.arranger.active, "back leaves arrange mode first")
+	game.ui.action.emit("decor", "mush", 1)
+	ok(game.state.places.has("mush:0"), "a new piece gets its own place")
+	game.ui.action.emit("decor", "fern", 9)
+	await tree.create_timer(Garden.GROW_SECONDS + 0.2).timeout
+	ok(garden.area.get_area() > Plot.WORLD_AREA * 1.1, "the garden grew: %s" % garden.area)
+	var places: Dictionary = game.state.places.duplicate(true)
+	var back := SaveStore.new(SAVE)
+	game._save()
+	eq(back.recover(Time.get_unix_time_from_system()).places, places, "saved")
+	game.ui.action.emit("arrange", "", 1)
+	game.ui.action.emit("tidy", "", 1)
+	eq([game.state.places, garden.shown("pebble").size()], [{}, 3], "reset brings everything back")
+	game.ui._pick_tab("snack")
+	ok(not garden.arranger.active, "another tab ends arranging")
+	await close()
+
+
+func test_places_survive_a_shed_and_growth_keeps_them() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 20
+		st.hearts = 1e15
+		st.decor.house = 1
+		st.decor.pebble = 9
+		st.places = {"house:0": [0.05, 0.1], "pebble:0": []})
+	var garden: Garden = game.garden
+	var house: Vector2 = garden.pieces["house:0"].position
+	eq(garden.shown("pebble").size(), 8, "one is put away")
+	for n in 4:
+		game.ui.action.emit("decor", "pebble", 30)
+	await tree.create_timer(Garden.GROW_SECONDS + 0.2).timeout
+	eq(game.state.plot(), Data.PLOTS.size() - 1, "as big as it gets")
+	ok(garden.pieces["house:0"].position.distance_to(house) < 0.5, "the house did not move while the garden grew")
+	game._shed()
+	await tree.create_timer(Garden.GROW_SECONDS + 0.2).timeout
+	eq([garden.pieces.size(), game.state.plot()], [0, 0], "a new, small, empty home")
+	for p: Vector2 in garden.snek.segments:
+		ok(garden.area.grow(2.0).has_point(p), "with Snek inside")
+	game.state.level = 20
+	game.state.hearts = 1e9
+	game.ui.action.emit("decor", "house", 1)
+	game.ui.action.emit("decor", "pebble", 1)
+	ok(garden.pieces["house:0"].position.distance_to(house) < 0.5, "the house comes back to its place")
+	eq(garden.shown("pebble").size(), 1, "and nothing hides in the basket")
+	await close()
+
+
+func test_rain_passes_and_leaves_a_rainbow() -> void:
+	await boot(func(st: GameState) -> void: st.decor.pebble = 6)
+	var weather: Weather = game.garden.weather
+	eq(weather.raining, false, "dry at first")
+	game.garden.time = 0.3
+	game._rain_t = 0.01
+	game._process(0.05)
+	ok(weather.raining, "a shower arrives by itself")
+	ok(game._rain_t > Data.RAIN_MIN_GAP, "and the next one takes a while: %s" % game._rain_t)
+	for i in 300:
+		weather.advance(1.0 / 30.0)
+	ok(weather.wet > 0.9 and not weather._drops.is_empty(), "pouring")
+	game._process(0.01)
+	ok(Sfx.rain > 0.9, "and it can be heard")
+	var hearts: float = game.state.passive_rate()
+	weather._left = 0.1
+	for i in 60:
+		weather.advance(1.0 / 30.0)
+	ok(not weather.raining and weather._bow.visible, "then a rainbow")
+	eq(game.state.passive_rate(), hearts, "rain changes no numbers")
+	for i in 40 * 30:
+		weather.advance(1.0 / 30.0)
+	eq([weather.wet, weather.soaked, weather._bow.visible, weather._drops.size()], [0.0, 0.0, false, 0], "and everything dries")
+	weather.sunny = false
+	weather.start(0.1)
+	weather.advance(0.2)
+	ok(not weather._bow.visible, "no rainbow at night")
+	await close()
+
+
+func test_a_gift_code_dresses_snek_and_outlives_a_reset() -> void:
+	await boot()
+	game.ui._open("settings")
+	game.ui.action.emit("code", "not a code", 1)
+	eq([game.state.skin, game.ui.modal_open()], ["mint", true], "a wrong code changes nothing")
+	game.ui._pick_tab("shed")
+	var tiles: int = game.ui._list.find_children("*", "SkinPreview", true, false).size()
+	game.state.gifts.gold_dragon = 1
+	game.ui.rebuild_list()
+	eq(game.ui._list.find_children("*", "SkinPreview", true, false).size(), tiles + 1, "gift skins show up only once opened")
+	game.ui.action.emit("skin", "gold_dragon", 1)
+	eq([game.state.skin, game.garden.snek.trail()], ["gold_dragon", "spark"], "worn")
+	play(3.0)
+	game._reset()
+	ok("gold_dragon" in game.state.unlocked_skins(), "starting over keeps the gift")
+	await close()
+
+
+func test_toasty() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 6
+		st.hearts = 1e6)
+	var ui: GameUI = game.ui
+	ui.action.emit("decor", "pebble", 1)
+	eq(ui._toasty, null, "a pebble is no joke")
+	ui.action.emit("decor", "rock", 1)
+	ok(ui._toasty != null, "the first warm rock is")
+	var peek: Control = ui._toasty
+	ok(peek.get_index() < ui._panel.get_index(), "peeking out from behind the shop panel")
+	ui.action.emit("decor", "rock", 1)
+	eq(ui._toasty, peek, "but only the first")
+	game._maybe_toasty(1.0)
+	eq(ui._toasty, peek, "and not twice in a row")
+	await tree.create_timer(1.6).timeout
+	eq(ui._toasty, null, "gone in a blink")
+	play(Data.TOASTY_REST + 1.0)
+	game._maybe_toasty(0.0)
+	eq(ui._toasty, null, "never without a chance")
+	game._maybe_toasty(1.0)
+	ok(ui._toasty != null, "later it may come back")
+	game._shape = Vector4.ZERO
+	game._fit()
+	eq(ui._toasty, null, "turning the phone sweeps it away")
+	Prefs.calm = true
+	ui.toasty()
+	var at: Vector2 = ui._toasty.position
+	await tree.create_timer(0.3).timeout
+	eq([ui._toasty.position, ui._toasty.modulate.a > 0.9], [at, true], "reduced motion fades instead of sliding")
+	Prefs.calm = false
 	await close()

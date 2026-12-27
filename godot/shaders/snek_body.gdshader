@@ -48,6 +48,13 @@ vec2 dots(vec2 g, float keep, float size) {
 	return vec2(step(1.0 - keep, hash(id)) * (1.0 - smoothstep(size * 0.75, size, length(o))), hash(id + 11.0));
 }
 
+// Overlapping fish scales in staggered rows: 0 at the root of a scale, about 1 at its rim.
+float scallop(vec2 g) {
+	g.y += 0.5 * mod(floor(g.x), 2.0);
+	vec2 f = vec2(fract(g.x), fract(g.y) - 0.5);
+	return f.x + f.y * f.y * 2.4;
+}
+
 void fragment() {
 	float a = info.z * TAU;
 	vec2 along_dir = vec2(cos(a), sin(a));
@@ -94,18 +101,31 @@ void fragment() {
 		float n = sin(along * 0.55) + 0.7 * sin(along * 0.93 + q.y * 1.6 + 1.3) + 0.35 * sin(q.y * 3.0 - along * 1.7);
 		paint = n > 0.0 ? vec4(mark.rgb, smoothstep(0.55, 0.66, n)) : vec4(mark2.rgb, smoothstep(0.7, 0.81, -n));
 	} else if (pattern == 9) {  // little scales with golden tips
-		vec2 g = vec2(along * 1.25, q.y * 1.9 + 0.5);
-		g.y += 0.5 * mod(floor(g.x), 2.0);
-		vec2 f = vec2(fract(g.x), fract(g.y) - 0.5);
-		float edge = f.x + f.y * f.y * 2.4;
+		float edge = scallop(vec2(along * 1.25, q.y * 1.9 + 0.5));
 		paint.a = smoothstep(0.5, 0.62, edge) * (1.0 - smoothstep(0.78, 0.9, edge)) * 0.8;
 	} else if (pattern == 10) {  // moonlit mist
 		col = mix(col, mark.rgb, 0.5 + 0.5 * sin(along * 0.5 - clock * 0.8 + q.y));
 	} else if (pattern == 11) {  // clouds
 		float n = sin(along * 0.8) * 0.5 + sin(along * 2.1 + 1.0) * 0.28 + sin(along * 3.7) * 0.12;
 		paint.a = smoothstep(0.02, 0.2, n - abs(q.y) * 0.7 + 0.14) * 0.9;
-	} else {  // checks, for the arcade
+	} else if (pattern == 12) {  // checks, for the arcade
 		paint.a = step(0.0, sin(along * 2.0) * sin(q.y * 5.0));
+	} else if (pattern == 13) {  // golden scales under a mane of flames
+		float edge = scallop(vec2(along * 1.15, q.y * 2.0 + 0.5));
+		col = mix(col, dark.rgb, 0.35 * smoothstep(-0.2, 1.0, sin(along * 0.42)));
+		col = mix(col, mark2.rgb, 0.75 * smoothstep(0.45, 0.62, edge) * (1.0 - smoothstep(0.74, 0.86, edge)));
+		col = mix(col, dark.rgb, 0.6 * smoothstep(0.8, 0.95, edge));
+		float lick = fract(along * 0.62);
+		float mane = mix(0.40, 0.07, pow(lick, 0.7)) - abs(q.y + sin(along * 1.9) * 0.05);
+		paint.a = smoothstep(0.0, 0.05, mane);
+		paint.rgb = mix(mark.rgb, vec3(1.0, 0.76, 0.32), smoothstep(0.09, 0.15, mane));
+	} else {  // mother of pearl scales
+		float edge = scallop(vec2(along * 1.05, q.y * 1.8 + 0.5));
+		float drift = along * 0.24 - clock * 0.35 + q.y * 0.9;
+		col = mix(body.rgb, mark.rgb, 0.5 + 0.5 * sin(drift));
+		col = mix(col, mark2.rgb, 0.7 * smoothstep(0.35, 1.0, sin(drift * 0.7 + 2.0)));
+		col *= mix(1.0, 0.86, smoothstep(0.55, 1.0, edge));
+		col = mix(col, vec3(1.0), 0.8 * smoothstep(0.5, 0.66, edge) * (1.0 - smoothstep(0.74, 0.86, edge)));
 	}
 	col = mix(col, paint.rgb, paint.a);
 
@@ -123,6 +143,9 @@ void fragment() {
 		col = mix(col, dark.rgb, 0.55 * (1.0 - smoothstep(-1.0, -0.55, lit)));
 		// A plush sheen rather than a wet one.
 		col += 0.13 * (1.0 - smoothstep(0.0, 0.24, abs(lit - 0.56)));
+	}
+	if (pattern >= 13) {  // a glint runs down the body of a gift skin
+		col += 0.34 * pow(max(0.0, sin(along * 0.16 - clock * 1.5)), 24.0) * (0.4 + 0.6 * smoothstep(-0.4, 0.6, lit));
 	}
 	col = mix(col, vec3(1.0, 0.86, 0.45), shine * (0.25 + 0.2 * sin(along * 0.9 - clock * 6.0)));
 

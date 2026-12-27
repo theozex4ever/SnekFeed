@@ -11,12 +11,15 @@ signal reset_requested
 
 const TABS := [["snack", "Snacks"], ["decor", "Home"], ["care", "Care"], ["shed", "Shed"]]
 const CONFIRM_SECONDS := 3.0
+const PANEL := Color8(252, 247, 255, 245)
+const TOASTY_FACE := "res://art/toasty.png"  ## put a picture here to replace Snek in the Toasty! joke
 
 var tab := "snack"
 var bulk := 1
 var portrait := false
 var backup_text := ""  ## filled by Game when the settings card asks for it
 var free_rect := Rect2()  ## the part of the screen the garden may use, after build()
+var panel_rect := Rect2()  ## the shop panel, where arranged pieces can be put away
 
 var _root := Control.new()
 var _view := Vector2(1280, 720)
@@ -39,6 +42,13 @@ var _dots := {}
 var _name_label: Label
 var _more: Label
 var _bulk_line: Control
+var _panel: PanelContainer
+var _arranging := false
+var _basket_note: Label
+var _basket_offered := false
+var _arrange_hint := false
+var _size_note: Label
+var _size_bar: ProgressBar
 var _scroll: ScrollContainer
 var _list: VBoxContainer
 var _rows: Array[ShopRow] = []
@@ -48,6 +58,7 @@ var _goals: Array[Array] = []  ## [label, reward row] for everything still to ea
 var _shed_confirm := 0.0
 var _toast_queue: Array[Dictionary] = []
 var _toast: PanelContainer
+var _toasty: Control
 var _hint: PanelContainer
 var _hint_text: Label
 var _frenzy: PanelContainer
@@ -89,6 +100,7 @@ func build(view: Vector2, safe: Vector4, compact: bool) -> void:
 		_root.remove_child(child)
 		child.queue_free()
 	_toast = null
+	_toasty = null
 	_modal = null
 	var m := 10.0 if compact else 14.0
 	var left := safe.x + m
@@ -101,13 +113,13 @@ func build(view: Vector2, safe: Vector4, compact: bool) -> void:
 	_root.add_child(panel)
 	if portrait:
 		var panel_h := roundf(view.y * 0.43)
-		_place(panel, Rect2(left, bottom - panel_h, right - left, panel_h))
+		panel_rect = Rect2(left, bottom - panel_h, right - left, panel_h)
 		var hud_h := hud.get_combined_minimum_size().y
 		_place(hud, Rect2(left, top, right - left, hud_h))
 		free_rect = Rect2(left, top + hud_h + 6, right - left, bottom - panel_h - top - hud_h - 12)
 	else:
 		var panel_w := clampf(view.x * 0.33, 390.0, 460.0)
-		_place(panel, Rect2(right - panel_w, top, panel_w, bottom - top))
+		panel_rect = Rect2(right - panel_w, top, panel_w, bottom - top)
 		if hud.get_combined_minimum_size().x > right - panel_w - m - left:  # squarish screens
 			_root.remove_child(hud)
 			hud.queue_free()
@@ -116,6 +128,7 @@ func build(view: Vector2, safe: Vector4, compact: bool) -> void:
 		var hud_h := hud.get_combined_minimum_size().y
 		_place(hud, Rect2(left, top, right - panel_w - m - left, hud_h))
 		free_rect = Rect2(left, top + hud_h + 4, right - panel_w - m - left, view.y - safe.w - top - hud_h - 6)
+	_place(panel, panel_rect)
 	_build_overlays()
 	_fill_list()
 	if _modal_kind != "":
@@ -220,8 +233,10 @@ func _build_hud(two_rows: bool) -> Control:
 
 
 func _build_panel() -> Control:
-	var panel := Look.card(Color8(252, 247, 255, 245), 26, 12, 8)
+	var panel := Look.card(PANEL, 26, 12, 8)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel = panel
+	_basket_offered = false
 	var all := Look.vbox(10)
 	panel.add_child(all)
 	var tabs := Look.hbox(6)
@@ -254,6 +269,16 @@ func _build_panel() -> Control:
 		b.custom_minimum_size = Vector2(64, 44 if Look.compact else 32)
 		b.add_theme_font_size_override("font_size", Look.size("small"))
 		bulk_line.add_child(b)
+	bulk_line.add_child(Look.spacer())
+	var arrange := Look.button("Arrange", Data.LILAC, func() -> void: action.emit("arrange", "", 1))
+	arrange.custom_minimum_size = Vector2(0, 44 if Look.compact else 32)
+	arrange.add_theme_font_size_override("font_size", Look.size("small"))
+	arrange.icon = load("res://art/icons/move.svg")
+	arrange.expand_icon = true
+	arrange.custom_minimum_size.x = 122 if Look.compact else 104
+	arrange.tooltip_text = "Move your home items around"
+	Look.paint(arrange, Data.BUTTER, 12, 6)
+	bulk_line.add_child(arrange)
 	all.add_child(bulk_line)
 	_bulk_line = bulk_line
 
@@ -317,7 +342,7 @@ func _build_bubbles() -> void:
 
 
 func show_bubbles(unlocked: bool, show: Bubbles, rest: float) -> void:
-	_wand.visible = unlocked and not show.running
+	_wand.visible = unlocked and not show.running and not _arranging
 	_wand.disabled = rest > 0.0
 	# The bubbles slowly come back into view. No countdown: there is nothing to hurry for.
 	(_wand.get_node("Icon") as TextureRect).modulate.a = 1.0 if rest <= 0.0 else 0.15 + 0.4 * (1.0 - rest / Data.BUBBLE_REST)
@@ -330,6 +355,8 @@ func show_bubbles(unlocked: bool, show: Bubbles, rest: float) -> void:
 
 
 func _pick_tab(key: String) -> void:
+	if _arranging:
+		action.emit("arrange", "", 0)
 	tab = key
 	_shed_confirm = 0.0
 	Sfx.play("tap")
@@ -340,7 +367,7 @@ func _pick_tab(key: String) -> void:
 
 func _paint_bulk() -> void:
 	for b in _bulk_line.get_children():
-		if b is Button:
+		if b.has_meta("amount"):
 			Look.paint(b, Data.MINT if b.get_meta("amount") == bulk else Color8(240, 234, 246), 12, 4)
 
 
@@ -352,13 +379,20 @@ func _fill_list() -> void:
 	_shed_button = null
 	_goals.clear()
 	_more = null
+	_basket_note = null
+	_size_bar = null
 	for key: String in _tabs:
 		Look.paint(_tabs[key], Data.LILAC if key == tab else Color8(240, 234, 246), 14, 6)
-	_bulk_line.visible = tab == "decor"
+	_bulk_line.visible = tab == "decor" and not _arranging
 	_paint_bulk()
 	if tab == "shed":
 		_fill_wardrobe()
 		return
+	if tab == "decor":
+		if _arranging:
+			_fill_arrange()
+			return
+		_fill_size()
 	var table: Array[Dictionary] = {"snack": Data.SNACKS, "decor": Data.DECOR, "care": Data.CARE}[tab]
 	for item in table:
 		var row := ShopRow.new()
@@ -371,6 +405,122 @@ func _fill_list() -> void:
 	_more.custom_minimum_size.y = 34
 	_more.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_list.add_child(_more)
+
+
+# --- home ---------------------------------------------------------------------------------------
+
+
+## How big the terrarium is, and what the next size takes.
+func _fill_size() -> void:
+	var card := Look.card(Color.WHITE, 18, 10, 0)
+	var line := Look.hbox(10)
+	card.add_child(line)
+	_size_note = Look.label("", "small", Data.INK, true)
+	_size_note.clip_text = true
+	_size_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_size_bar = Look.bar(Data.MINT_DEEP.lightened(0.35), 12)
+	_size_bar.size_flags_horizontal = Control.SIZE_FILL
+	_size_bar.custom_minimum_size.x = 110
+	line.add_child(_size_note)
+	line.add_child(_size_bar)
+	_list.add_child(card)
+
+
+func _refresh_size() -> void:
+	var at := _st.plot()
+	var row := Data.PLOTS[at]
+	_size_bar.visible = at + 1 < Data.PLOTS.size()
+	if _size_bar.visible:
+		var owned := int(_st.stat("decor"))
+		var next: int = Data.PLOTS[at + 1].items
+		_size_note.text = "%s   %d/%d items to grow" % [row.name, owned, next]
+		_size_bar.value = float(owned - row.items) / (next - row.items)
+	else:
+		_size_note.text = "%s, as big as it gets" % row.name
+
+
+func set_arranging(on: bool) -> void:
+	_arranging = on
+	_arrange_hint = on
+	if on:
+		tab = "decor"
+	_scroll.scroll_vertical = 0
+	_fill_list()
+	refresh(true)
+
+
+## While a piece is held over the panel, the panel says what letting go will do.
+func offer_basket(on: bool) -> void:
+	_arrange_hint = false
+	if on == _basket_offered:
+		return
+	_basket_offered = on
+	(_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Data.MINT.lightened(0.3) if on else PANEL
+	if _basket_note:
+		_basket_note.text = _basket_text()
+
+
+func _basket_text() -> String:
+	return "Let go to put it away." if _basket_offered else "Drag anything in the garden. Drop it on this panel to put it away."
+
+
+## One row per kind of piece, with buttons to put one away or bring one back.
+func _fill_arrange() -> void:
+	var card := Look.card()
+	var v := Look.vbox(10)
+	card.add_child(v)
+	var top := Look.hbox(8)
+	top.add_child(Look.label("Arrange", "title", Data.INK, true))
+	top.add_child(Look.spacer())
+	var done := Look.button("Done", Data.MINT, func() -> void: action.emit("arrange", "", 0))
+	done.custom_minimum_size.x = 96
+	top.add_child(done)
+	v.add_child(top)
+	_basket_note = Look.wrapped(_basket_text())
+	_basket_note.custom_minimum_size.y = Look.size("small") * 2.9  # the panel stays still when the text changes
+	v.add_child(_basket_note)
+	_list.add_child(card)
+
+	for d in Data.DECOR:
+		if _st.decor[d.key] > 0:
+			_arrange_row(d.key, d.name)
+	if _st.care.bowl > 0:
+		_arrange_row("bowl", Data.find(Data.CARE, "bowl").name)
+
+	if _st.places.is_empty():
+		var note := "Nothing has been moved yet, so pieces still pick their own spots." if _st.stat("decor") > 0.0 else "Home items you buy will show up here."
+		var l := Look.wrapped(note)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_list.add_child(l)
+		return
+	var tidy := Look.button("Reset the arrangement", Color.WHITE, func() -> void: pass)
+	_ask_twice(tidy, "Forget your arrangement? Press again", func() -> void: action.emit("tidy", "", 1))
+	_list.add_child(tidy)
+
+
+func _arrange_row(key: String, title: String) -> void:
+	var out := _st.pieces_of(key, true).size()
+	var away := _st.pieces_of(key, false).size()
+	var note := "%d in the garden" % out if away == 0 else "%d in the garden, %d put away" % [out, away]
+	var line := _entry("decor/" + key, title, note, true)
+	for step: Array in [[-1, "minus", out, "Put one away"], [1, "plus", away, "Bring one back"]]:
+		var b := Look.round_button("icons/" + step[1], func() -> void: action.emit("basket", key, step[0]), "%s: %s" % [title, step[3]])
+		b.disabled = step[2] == 0
+		(b.get_node("Icon") as TextureRect).modulate.a = 0.35 if b.disabled else 1.0
+		line.add_child(b)
+	_list.add_child(line.get_parent())
+
+
+## For buttons that throw something away: the first press asks, the second does it.
+func _ask_twice(b: Button, question: String, act: Callable) -> void:
+	b.set_meta("armed", false)
+	b.pressed.connect(func() -> void:
+		if b.get_meta("armed"):
+			act.call()
+		else:
+			b.set_meta("armed", true)
+			b.text = question
+			Look.paint(b, Data.PINK))
 
 
 # --- wardrobe ---------------------------------------------------------------------------------
@@ -397,6 +547,8 @@ func _fill_wardrobe() -> void:
 	var worn := Data.find(Data.SKINS, _st.skin)
 	for skin in Data.SKINS:
 		var known: bool = skin.key in unlocked
+		if skin.has("code") and not known:
+			continue
 		var text: String = skin.name if known else _goal_text(skin) if skin.has("goal") else "???"
 		var b := _tile_button(text, _st.skin == skin.key, known)
 		_portrait(b, skin, "", known)
@@ -552,6 +704,8 @@ func refresh(_force := false) -> void:
 		_more.text = "%d more surprises as %s grows" % [teasers - 2, _st.name]
 	if _shed_button:
 		_refresh_shed()
+	if _size_bar:
+		_refresh_size()
 	for goal in _goals:
 		goal[0].text = _goal_text(goal[1])
 	_refresh_hint()
@@ -588,7 +742,9 @@ func _refresh_shed() -> void:
 func _refresh_hint() -> void:
 	var touch := DisplayServer.is_touchscreen_available()
 	var text := ""
-	if _st.sheds == 0:
+	if _arranging:
+		text = "Drag a piece to move it" if _arrange_hint and not _st.home_pieces().is_empty() else ""
+	elif _st.sheds == 0:
 		if _st.pets < 5:
 			text = ("Tap or stroke %s to give pets" if touch else "Click or stroke %s to give pets") % _st.name
 		elif _st.snacks_eaten == 0 and _feeding.snacks.is_empty():
@@ -664,6 +820,71 @@ func _next_toast() -> void:
 	tween.tween_callback(func() -> void:
 		_toast.queue_free()
 		_toast = null)
+
+
+## Someone peeks out from behind the shop panel, says one word and is gone again.
+func toasty() -> void:
+	if _toasty:
+		_toasty.queue_free()
+	var peek := Control.new()
+	_toasty = peek
+	peek.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var px := minf(210.0, free_rect.size.y * 0.42)
+	var word := Look.label("Toasty!", "huge", Data.BUTTER, true)
+	word.add_theme_font_size_override("font_size", int(px * 0.25))
+	word.add_theme_color_override("font_outline_color", Color8(150, 62, 40))
+	word.add_theme_constant_override("outline_size", int(px * 0.08))
+	word.rotation = -0.12
+	word.reset_size()
+	var face := _toasty_face()
+	face.size = Vector2(px, px)
+	face.pivot_offset = face.size * 0.5
+	face.rotation = -0.14
+	face.position.x = word.size.x * 0.94
+	word.position.y = px * 0.42
+	peek.size = Vector2(face.position.x + px, px)
+	peek.add_child(face)
+	peek.add_child(word)
+	_root.add_child(peek)
+	_root.move_child(peek, 0)  # behind the panel
+
+	var out := Vector2(panel_rect.position.x - peek.size.x + px * 0.08, free_rect.end.y - px * 1.12)
+	var away := Vector2(peek.size.x, 0)
+	if portrait:
+		out = Vector2(free_rect.end.x - peek.size.x, panel_rect.position.y - px * 0.93)
+		away = Vector2(0, px)
+	peek.position = out
+	var tween := peek.create_tween()
+	if Prefs.calm:
+		peek.modulate.a = 0.0
+		tween.tween_property(peek, "modulate:a", 1.0, 0.2)
+		tween.tween_interval(1.1)
+		tween.tween_property(peek, "modulate:a", 0.0, 0.3)
+	else:
+		peek.position += away
+		tween.tween_property(peek, "position", out, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.tween_interval(0.95)
+		tween.tween_property(peek, "position", out + away, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_callback(func() -> void:
+		peek.queue_free()
+		_toasty = null)
+
+
+## Your own picture if there is one, otherwise Snek as dressed right now.
+func _toasty_face() -> Control:
+	if ResourceLoader.exists(TOASTY_FACE):
+		var photo := TextureRect.new()
+		photo.texture = load(TOASTY_FACE)
+		photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return photo
+	var snek := SkinPreview.new()
+	snek.skin = Data.find(Data.SKINS, _st.skin)
+	snek.hat = _st.hat
+	snek.pose.eyes = "happy"
+	snek.pose.mouth = "smile"
+	return snek
 
 
 # --- cards over the garden ----------------------------------------------------------------------------
@@ -890,16 +1111,30 @@ func _fill_settings(body: VBoxContainer) -> void:
 		line.add_child(b)
 	k.add_child(line)
 
+	var present := Look.card(Color.WHITE, 18, 14, 0)
+	var g := Look.vbox(8)
+	present.add_child(g)
+	list.add_child(present)
+	g.add_child(Look.label("Gift code", "title", Data.INK, true))
+	g.add_child(Look.wrapped("Did someone give you a code? Type it here to open your gift."))
+	var row := Look.hbox(8)
+	var gift := LineEdit.new()
+	gift.placeholder_text = "Code"
+	gift.max_length = 40
+	gift.accessibility_name = "Gift code"
+	gift.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gift.custom_minimum_size.y = 48 if Look.compact else 38
+	gift.text_submitted.connect(func(code_text: String) -> void: action.emit("code", code_text, 1))
+	row.add_child(gift)
+	var open := Look.button("Open", Data.BUTTER, func() -> void: action.emit("code", gift.text, 1))
+	open.custom_minimum_size.x = 96
+	row.add_child(open)
+	g.add_child(row)
+
 	var over := Look.button("Start over", Color8(248, 226, 230), func() -> void: pass)
-	over.set_meta("armed", false)
-	over.pressed.connect(func() -> void:
-		if over.get_meta("armed"):
-			reset_requested.emit()
-			close_modal()
-		else:
-			over.set_meta("armed", true)
-			over.text = "Erase everything? Press again"
-			Look.paint(over, Data.PINK))
+	_ask_twice(over, "Erase everything? Press again", func() -> void:
+		reset_requested.emit()
+		close_modal())
 	list.add_child(over)
 	var about := Look.wrapped("Snek Feed %s. Made with Godot Engine. Font: Fredoka." % ProjectSettings.get_setting("application/config/version"))
 	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -1,20 +1,15 @@
 class_name Garden
 extends Node2D
-## The terrarium: ground, decor, time of day, dropped snacks and visitors.
+## The terrarium: ground, home pieces, time of day, dropped snacks and visitors.
 ##
-## The garden keeps a constant area in its own units and scales to fit the free part of
-## the screen, so a phone in portrait and a wide monitor hold the same amount of home.
+## The garden has the same area on every screen and scales to fit the free part of it, so a phone
+## in portrait and a wide monitor hold the same amount of home. Its origin is its middle, and it
+## grows by zooming out: nothing already there has to move. Plot decides where pieces stand.
 
-const WORLD_AREA := 428000.0
 const DAY_SECONDS := 480.0
-const FLAT := ["pond"]
+const GROW_SECONDS := 1.8
 const LOW := ["pebble", "rock"]  # Snek always slides over these
-const FIXED := {
-	"house": [Vector2(0.13, 0.30)],
-	"dome": [Vector2(0.64, 0.25)],
-	"tree": [Vector2(0.38, 0.31), Vector2(0.92, 0.72)],
-	"pond": [Vector2(0.86, 0.36), Vector2(0.20, 0.86)],
-}
+const RAIN_TINT := Color(0.83, 0.88, 0.96)
 ## Tint through one day: [time, color]. The tint skips the interface and every glow.
 const SKY := [
 	[0.0, Color(1.0, 0.95, 0.90)], [0.10, Color.WHITE], [0.48, Color.WHITE], [0.56, Color(1.16, 0.94, 0.92)],
@@ -23,7 +18,9 @@ const SKY := [
 
 static var _add_material: CanvasItemMaterial
 
-var area := Rect2(0, 0, 700, 600)
+var area := Rect2(-350, -300, 700, 600)
+var zoom := 1.0  ## how far the view has zoomed out, for things that keep their size on screen
+var pieces := {}  ## home piece id -> the node drawing it
 var time := 0.0  ## 0..1 through the day
 var snek := Snek.new()
 var fx := FX.new()
@@ -32,6 +29,9 @@ var butterfly: Butterfly
 var critter: Critter
 var gift: Node2D
 var bubbles := Bubbles.new()
+var weather := Weather.new()
+var arranger := Arranger.new(self)
+var plot := Plot.new()
 
 var _ground := ColorRect.new()
 var _scatter := Node2D.new()
@@ -43,11 +43,14 @@ var _tint := CanvasModulate.new()
 var _fireflies := CPUParticles2D.new()
 var _petals := CPUParticles2D.new()
 var _sway := ShaderMaterial.new()
-var _slots := {}
-var _shown := {}  ## decor key -> Array of nodes
-var _bowl: Node2D
+var _view := Vector2.ZERO
+var _free := Rect2()
+var _places := {}  # GameState.places, shared so that new pieces can be given a place
+var _size := -1  # which of Data.PLOTS the garden has, or is growing towards
+var _grown := 1.0
+var _growth: Tween
 var _glows: Array[Dictionary] = []
-var _ponds: Array[ShaderMaterial] = []
+var _ponds: Array[Node2D] = []
 var _noise := NoiseTexture2D.new()
 var _sort_step := 0
 
@@ -76,9 +79,10 @@ func _init() -> void:
 	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sway.shader = preload("res://shaders/sway.gdshader")
 	_items.y_sort_enabled = true
-	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, bubbles, fx]:
+	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, weather, bubbles, fx, arranger]:
 		add_child(node)
 	_air.z_index = 2
+	weather.z_index = 2
 	bubbles.z_index = 3
 	fx.z_index = 3
 	var bright := CanvasItemMaterial.new()  # numbers and hearts stay readable at night
@@ -86,8 +90,8 @@ func _init() -> void:
 	fx.material = bright
 	_food_layer.y_sort_enabled = true
 	_setup_ambient()
-	for d in Data.DECOR:
-		_shown[d.key] = []
+	plot.shape(area.size)
+	plot.resize(1.0)
 
 
 func _setup_ambient() -> void:
@@ -139,79 +143,73 @@ func _setup_ambient() -> void:
 
 ## `view` is the whole screen and `free` the part no panel covers, both in canvas units.
 func fit(view: Vector2, free: Rect2) -> void:
-	var k := sqrt(free.size.x * free.size.y / WORLD_AREA)
+	_view = view
+	_free = free
+	var reshaped := plot.shape(free.size)
+	_scatter_plants()
+	_frame(reshaped)
+	if reshaped and gift:
+		gift.position = _gift_spot()
+
+
+## Lay everything out at the current size. `reshaped` means the proportions changed too.
+func _frame(reshaped := false) -> void:
+	plot.resize(_grown)
+	area = plot.area
+	zoom = maxf(1.0, _grown)
+	var k := _free.size.x / area.size.x
 	scale = Vector2(k, k)
-	position = free.position
-	_ground.position = -free.position / k
-	_ground.size = view / k
-	(_ground.material as ShaderMaterial).set_shader_parameter("size", view / k)
-	var next := Rect2(Vector2.ZERO, free.size / k)
-	if next.is_equal_approx(area) and not _slots.is_empty():
-		return
-	area = next
+	position = _free.get_center()
+	_ground.position = -position / k
+	_ground.size = _view / k
+	var lawn: ShaderMaterial = _ground.material
+	lawn.set_shader_parameter("size", _ground.size)
+	lawn.set_shader_parameter("origin", _ground.position)
 	bubbles.area = area
-	snek.set_area(area.grow(-10))
-	_place_slots()
-	_scatter_plants(Rect2(_ground.position, _ground.size))
-	_fireflies.position = area.get_center()
+	bubbles.zoom = zoom
+	fx.zoom = zoom
+	weather.cover(area, _ground.get_rect())
+	snek.set_area(area.grow(-10), reshaped)
 	_fireflies.emission_rect_extents = area.size * 0.5
-	_petals.position = area.get_center() - Vector2(area.size.x * 0.1, area.size.y * 0.1)
+	_petals.position = area.size * -0.1
 	_petals.emission_rect_extents = area.size * Vector2(0.45, 0.4)
-	for key: String in _shown:
-		for i in _shown[key].size():
-			_shown[key][i].position = _slots[key][i]
-	if _bowl:
-		_bowl.position = bowl_spot()
+	if reshaped:
+		arranger.cancel()
+	for id: String in pieces:
+		if id != arranger.held:
+			pieces[id].position = plot.spot(id, _places)
 	if gift:
-		gift.position = Vector2(area.size.x * 0.5, area.size.y * 0.8)
+		gift.position = plot.keep_in(gift.position, "bowl")
 	for id: int in foods:
-		foods[id].position = foods[id].position.clamp(Vector2(40, 60), area.size - Vector2(40, 30))
+		foods[id].position = foods[id].position.clamp(area.position + Vector2(40, 60), area.end - Vector2(40, 30))
 
 
-func bowl_spot() -> Vector2:
-	return area.size - Vector2(64, 26)
+## Zoom out to one of Data.PLOTS, or back in after a shed.
+func _grow_to(size: int, quiet: bool) -> void:
+	if size == _size:
+		return
+	_size = size
+	if _growth:
+		_growth.kill()
+	if quiet or Prefs.calm:
+		_set_grown(Plot.width(size))
+		return
+	_growth = create_tween()
+	_growth.tween_method(_set_grown, _grown, Plot.width(size), GROW_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 
 
-func _place_slots() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	var taken: Array[Vector3] = [Vector3(bowl_spot().x, bowl_spot().y, 44)]  # x, y, radius
-	_slots.clear()
-	for key: String in FIXED:
-		_slots[key] = []
-		var size: float = Data.find(Data.DECOR, key).size
-		for spot: Vector2 in FIXED[key]:
-			var p := spot * area.size
-			p.x = clampf(p.x, size * 0.5, area.size.x - size * 0.5)
-			p.y = maxf(p.y, size * (0.45 if key in FLAT else 0.86))
-			_slots[key].append(p)
-			taken.append(Vector3(p.x, p.y - (0.0 if key in FLAT else size * 0.25), size * 0.5))
-	for key: String in ["lantern", "rock", "mush", "fern", "pebble"]:
-		_slots[key] = []
-		var row := Data.find(Data.DECOR, key)
-		var r: float = row.size * 0.5
-		for i: int in row.cap:
-			var best := Vector2.ZERO
-			var best_room := -INF
-			for _try in 60:
-				var p := Vector2(
-					rng.randf_range(row.size * 0.5, area.size.x - row.size * 0.5),
-					rng.randf_range(row.size * 0.9, area.size.y - 14.0))
-				var room := INF
-				for t in taken:
-					room = minf(room, Vector2(t.x, t.y).distance_to(p - Vector2(0, r * 0.5)) - t.z - r)
-				if room > best_room:
-					best_room = room
-					best = p
-				if room > rng.randf_range(4.0, 60.0):
-					break
-			_slots[key].append(best)
-			taken.append(Vector3(best.x, best.y - r * 0.5, r))
+func _set_grown(width: float) -> void:
+	_grown = width
+	if _free.has_area():
+		_frame()
 
 
-func _scatter_plants(everywhere: Rect2) -> void:
+## Grass and flowers for the largest garden, so growing reveals more of the same lawn.
+func _scatter_plants() -> void:
 	for child in _scatter.get_children():
 		child.queue_free()
+	var k := _free.size.x / (plot.base.x * Plot.width(Data.PLOTS.size() - 1))
+	var everywhere := Rect2(-_free.get_center() / k, _view / k)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var flowers: Array[Texture2D] = [
@@ -230,45 +228,87 @@ func _scatter_plants(everywhere: Rect2) -> void:
 		_scatter.add_child(s)
 
 
+func _at(across: float, down: float) -> Vector2:
+	return area.position + Vector2(across, down) * area.size
+
+
+## Somewhere in the garden, but close enough that dinner does not get longer as it grows.
 func random_drop_point() -> Vector2:
-	var p := area.size * 0.5
-	for _i in 10:
-		p = Vector2(randf_range(0.1, 0.9), randf_range(0.24, 0.92)) * area.size
-		if p.distance_to(snek.head()) > 140.0:
+	var p := Vector2.ZERO
+	for _i in 16:
+		p = _at(randf_range(0.1, 0.9), randf_range(0.24, 0.92))
+		var far := p.distance_to(snek.head())
+		if far > 140.0 and far < 460.0:
 			break
 	return p
 
 
-# --- decor ---------------------------------------------------------------------------------
+# --- home pieces ------------------------------------------------------------------------------
 
 
-## Match the drawn decor to what is owned. New pieces pop in unless `quiet`.
-func sync_decor(counts: Dictionary, has_bowl: bool, quiet := false) -> void:
-	for d in Data.DECOR:
-		var want: int = mini(counts[d.key], d.cap)
-		var have: Array = _shown[d.key]
-		while have.size() > want:
-			_drop_item(have.pop_back())
-		while have.size() < want:
-			var item := _make_item(d.key, have.size())
-			have.append(item)
-			if not quiet:
-				_pop_in(item)
-	if has_bowl and _bowl == null:
-		_bowl = _make_sprite("bowl", 58.0)
-		_bowl.position = bowl_spot()
-		_items.add_child(_bowl)
+## Match the drawn pieces to what is owned and where it was put, and grow the terrarium to suit.
+## New pieces pop in unless `quiet`. In an arranged home they are given a clear place of their own.
+func sync_home(st: GameState, quiet := false) -> void:
+	_places = st.places
+	_grow_to(st.plot(), quiet)
+	var wanted := st.home_pieces()
+	for id: String in pieces.keys():
+		if id not in wanted or st.is_put_away(id):
+			_drop_item(pieces[id])
+			pieces.erase(id)
+	for id in wanted:
+		if pieces.has(id) or st.is_put_away(id):
+			continue
+		if not _places.is_empty() and not _places.has(id):
+			plot.resize(Plot.width(_size))  # the new ground counts, even while it is still growing
+			_places[id] = plot.offset(plot.clear_spot(plot.spot(id, {}), Plot.key_of(id), footprints()))
+			plot.resize(_grown)
+		var item := _make_item(id)
+		pieces[id] = item
 		if not quiet:
-			_pop_in(_bowl)
-	elif not has_bowl and _bowl != null:
-		_bowl.queue_free()
-		_bowl = null
-	_petals.emitting = counts.tree > 0 and not Prefs.calm
+			_pop_in(item)
+	_petals.emitting = st.decor.tree > 0 and not Prefs.calm
+
+
+## From now on the home is the player's: whatever stands somewhere stays there.
+func keep_places() -> void:
+	plot.resize(Plot.width(_size))
+	for id: String in pieces:
+		if not _places.has(id):
+			_places[id] = plot.offset(plot.spot(id, {}))
+	plot.resize(_grown)
+
+
+## Walk every piece to where it belongs, for when the arrangement changed as a whole.
+func settle() -> void:
+	for id: String in pieces:
+		var to := plot.spot(id, _places)
+		if Prefs.calm:
+			pieces[id].position = to
+		else:
+			create_tween().tween_property(pieces[id], "position", to, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## The drawn pieces of one kind.
+func shown(key: String) -> Array[Node2D]:
+	var found: Array[Node2D] = []
+	for id: String in pieces:
+		if Plot.key_of(id) == key:
+			found.append(pieces[id])
+	return found
+
+
+func footprints() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for id: String in pieces:
+		out.append(Plot.footprint(pieces[id].position, Plot.key_of(id)))
+	return out
 
 
 func bump(key: String) -> void:
-	if not _shown[key].is_empty():
-		var item: Node2D = _shown[key].pick_random()
+	var some := shown(key)
+	if not some.is_empty():
+		var item: Node2D = some.pick_random()
 		_pop_in(item, 0.82)
 		fx.sparkles(item.position - Vector2(0, 20), 8, Data.WHITE)
 
@@ -290,16 +330,17 @@ func _make_sprite(art: String, size: float) -> Node2D:
 	return item
 
 
-func _make_item(key: String, index: int) -> Node2D:
-	var size: float = Data.find(Data.DECOR, key).size
+func _make_item(id: String) -> Node2D:
+	var key := Plot.key_of(id)
+	var size := Plot.size_of(key)
 	var item: Node2D
 	if key == "pond":
-		item = _make_pond(size, index)
+		item = _make_pond(size, id.get_slice(":", 1).to_int())
 		_flat.add_child(item)
 	else:
 		item = _make_sprite(key, size)
 		_items.add_child(item)
-	item.position = _slots[key][index]
+	item.position = plot.spot(id, _places)
 	if key in LOW:
 		item.set_meta("low", true)
 	match key:
@@ -361,7 +402,7 @@ func _make_pond(size: float, index: int) -> Node2D:
 	lily.scale = Vector2.ONE * size * 0.62 / lily.texture.get_width()
 	lily.position = Vector2(0, 2)
 	pond.add_child(lily)
-	_ponds.append(mat)
+	_ponds.append(pond)
 	pond.set_meta("water", mat)
 	return pond
 
@@ -380,8 +421,7 @@ func _glow(item: Node2D, at: Vector2, size: float, color: Color, day: float, nig
 
 func _drop_item(item: Node2D) -> void:
 	_glows = _glows.filter(func(g: Dictionary) -> bool: return not item.is_ancestor_of(g.node))
-	if item.has_meta("water"):
-		_ponds.erase(item.get_meta("water"))
+	_ponds.erase(item)
 	item.queue_free()
 
 
@@ -396,8 +436,9 @@ func sync_foods(feeding: Feeding, on_land: Callable) -> void:
 			var food := Food.new()
 			var at := random_drop_point()
 			var height := 260.0
-			if s.source == "bowl":
-				at = bowl_spot() - Vector2(66, 0)
+			if s.source == "bowl" and pieces.has(Plot.BOWL):
+				var bowl: Vector2 = pieces[Plot.BOWL].position
+				at = bowl + Vector2(66.0 if bowl.x < 0.0 else -66.0, 0)
 				height = 70.0
 			elif s.source == "feast":
 				height = 280.0 + s.ordinal * 80.0
@@ -424,6 +465,7 @@ func summon_butterfly() -> void:
 		return
 	butterfly = Butterfly.new()
 	butterfly.setup(area)
+	butterfly.scale = Vector2(zoom, zoom)
 	butterfly.left.connect(remove_butterfly)
 	_air.add_child(butterfly)
 
@@ -438,10 +480,11 @@ func invite(key: String) -> void:
 	if critter:
 		return
 	var needs: String = Data.find(Data.CRITTERS, key).needs
-	var goal := area.size * Vector2(0.5, 0.8)
-	if not _shown[needs].is_empty():
-		goal = _shown[needs].pick_random().position + Vector2([-1, 1].pick_random() * 46.0, 22.0)
-	goal = goal.clamp(Vector2(50, 90), area.size - Vector2(50, 24))
+	var goal := _at(0.5, 0.8)
+	var favorites := shown(needs)
+	if not favorites.is_empty():
+		goal = favorites.pick_random().position + Vector2([-1, 1].pick_random() * 46.0, 22.0)
+	goal = goal.clamp(area.position + Vector2(50, 90), area.end - Vector2(50, 24))
 	critter = Critter.new()
 	critter.setup(key, area, goal)
 	critter.left.connect(remove_critter)
@@ -454,6 +497,11 @@ func remove_critter() -> void:
 		critter = null
 
 
+## Never behind the furniture, wherever the player puts it.
+func _gift_spot() -> Vector2:
+	return plot.clear_spot(_at(0.5, 0.8), "bowl", footprints())
+
+
 ## A wrapped present waiting to be opened.
 func show_gift() -> void:
 	if gift:
@@ -464,7 +512,7 @@ func show_gift() -> void:
 	box.scale = Vector2.ONE * 58.0 / box.texture.get_width()
 	box.offset = Vector2(0, -box.texture.get_height() * 0.4)
 	gift.add_child(box)
-	gift.position = Vector2(area.size.x * 0.5, area.size.y * 0.8)
+	gift.position = _gift_spot()
 	_glow(gift, Vector2(0, -24), 130.0, Color(1.0, 0.8, 0.4), 0.3, 0.35)
 	_items.add_child(gift)
 	_pop_in(gift)
@@ -498,12 +546,15 @@ func _process(delta: float) -> void:
 		if time <= SKY[i][0]:
 			_tint.color = SKY[i - 1][1].lerp(SKY[i][1], inverse_lerp(SKY[i - 1][0], SKY[i][0], time))
 			break
+	_tint.color *= Color.WHITE.lerp(RAIN_TINT, weather.wet)
+	(_ground.material as ShaderMaterial).set_shader_parameter("wet", weather.soaked)
 	var dark := night()
 	# Undo part of the night tint, so glowing skins shine without a light of their own.
 	var undo := Color(1.0 / _tint.color.r, 1.0 / _tint.color.g, 1.0 / _tint.color.b)
 	snek.modulate = Color.WHITE.lerp(undo, dark * snek.night_glow())
-	_fireflies.modulate.a = dark
-	_fireflies.visible = dark > 0.01
+	weather.modulate = Color.WHITE.lerp(undo, dark * 0.7)
+	_fireflies.modulate.a = dark * (1.0 - weather.wet)
+	_fireflies.visible = _fireflies.modulate.a > 0.01
 	var now := Time.get_ticks_msec() / 1000.0
 	for g in _glows:
 		var pulse := 1.0 if Prefs.calm else 1.0 + 0.14 * sin(now * 1.7 + g.phase)
@@ -517,6 +568,8 @@ func _process(delta: float) -> void:
 ## Snek is one long sprite, so each piece of decor decides whether it stands in front of
 ## the part of Snek passing by. A third of the pieces re-check each frame.
 func _sort_against_snek() -> void:
+	if arranger.active:
+		return
 	_sort_step = (_sort_step + 1) % 3
 	var i := 0
 	for item: Node2D in _items.get_children():
@@ -534,13 +587,23 @@ func _sort_against_snek() -> void:
 
 
 func _ripple(delta: float) -> void:
-	for i in _ponds.size():
-		var pond: Node2D = _shown.pond[i]
+	for pond in _ponds:
+		var water: ShaderMaterial = pond.get_meta("water")
 		var half := Vector2(80, 49.6)
 		var local := (snek.head() - pond.position) / half
 		var age: float = pond.get_meta("age", 9.0) + delta
 		if age > 0.9 and local.length() < 0.8:
 			age = 0.0
-			_ponds[i].set_shader_parameter("ripple", local)
+			water.set_shader_parameter("ripple", local)
+		elif age > 0.7 and weather.wet > 0.5:
+			age = 0.0
+			water.set_shader_parameter("ripple", Vector2.from_angle(randf() * TAU) * randf_range(0.1, 0.6))
 		pond.set_meta("age", age)
-		_ponds[i].set_shader_parameter("ripple_age", age)
+		water.set_shader_parameter("ripple_age", age)
+
+
+## While arranging, furniture stands in front of Snek so that nothing hides from the hand.
+func lift_home(on: bool) -> void:
+	_items.z_index = 3 if on else 0
+	for item: Node2D in _items.get_children():
+		item.z_index = 0
