@@ -80,12 +80,15 @@ the import. Snek comes back when the file is gone. For another voice, replace `g
 ```sh
 python tools/make_godot_audio.py                                          # music and sounds, needs ffmpeg and numpy
 python tools/make_snek_art.py                                             # Snek's heads, faces, tails and hats
-godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners
+godot --path godot -s res://tests/store_art.gd                            # icons, splash, banners, README banner
 godot --path godot -s res://tests/shots.gd -- /tmp/shots                  # staged screenshots
 godot --path godot -s res://tests/shots.gd -- /tmp/shots day bubbles     # only these scenes
 ```
 
 `store_art.gd` and `shots.gd` need a real display, not `--headless`.
+
+`store_art.gd` also draws the README banner. The README's screenshots are the `readme_*` scenes in `shots.gd`, copied to
+`docs/images/` without the prefix. All of these show only Sprout, the first skin, so that nobody is spoiled.
 
 ## Adding a hat or a skin
 

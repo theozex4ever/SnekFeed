@@ -3,6 +3,11 @@ extends SceneTree
 ##   godot --path godot -s res://tests/shots.gd -- <output folder> [scene name ...]
 ## Exits 1 on an unknown scene, a wrong size, a script error or an image that cannot be saved.
 
+const NICE_HOME := {
+	"house:0": [-0.22, -0.2], "pebble:0": [0.05, -0.32],
+	"mush:0": [-0.36, -0.12], "mush:1": [-0.08, -0.26], "mush:2": [0.36, -0.06], "mush:3": [0.24, 0.32],
+	"mush:4": [0.31, 0.36], "mush:5": [0.38, 0.32], "fern:0": [-0.06, 0.16],
+}
 const SCENES := {
 	"start": [Vector2i(1280, 720), {}],
 	"wish": [Vector2i(1280, 720), {level = 5, time = 0.2, wish = "berry", gift = true}],
@@ -14,6 +19,12 @@ const SCENES := {
 	"arcade": [Vector2i(1280, 720), {level = 9, sheds = 1, time = 0.3, skin = "arcade", tab = "shed", scroll = 1200}],
 	"pocket": [Vector2i(1280, 720), {level = 20, sheds = 1, time = 0.3, skin = "pocket", hat = "duck"}],
 	"bubbles": [Vector2i(1280, 720), {level = 12, sheds = 7, time = 0.3, hat = "cowboy", bubbles = true}],
+	# For the README. Sprout only, and never the wardrobe, so that no skin is given away.
+	"readme_feed": [Vector2i(1600, 900), {level = 13, time = 0.3, skin = "mint", tummy = 12.0, hungry = ["berry", "blue"]}],
+	"readme_bubbles": [Vector2i(1600, 900), {level = 12, time = 0.25, skin = "mint", tab = "care", bubbles = true}],
+	"readme_arrange": [Vector2i(1600, 900), {level = 17, time = 0.3, skin = "mint", arrange = true, places = NICE_HOME}],
+	"readme_rain": [Vector2i(1600, 900), {level = 18, time = 0.3, skin = "mint", rain = 60.0, tab = "decor"}],
+	"readme_night": [Vector2i(1600, 900), {level = 27, time = 0.8, skin = "mint", tab = "decor"}],
 	"skin_dragon": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "dragon"}],
 	"skin_boba": [Vector2i(1280, 720), {level = 11, sheds = 1, time = 0.3, skin = "boba"}],
 	"skin_calico": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "calico"}],
@@ -80,7 +91,7 @@ func _fail(what: String) -> void:
 
 
 ## An arranged home, with one more piece in the hand.
-func _furnish(game: Node) -> void:
+func _furnish(game: Node, nice: Dictionary) -> void:
 	game.ui.action.emit("arrange", "", 1)
 	game.garden.keep_places()
 	var at := {"house:0": [-0.05, -0.18], "pond:0": [0.16, -0.05], "lantern:0": [-0.2, -0.1]}
@@ -89,6 +100,8 @@ func _furnish(game: Node) -> void:
 			game.state.places[id] = at[id]
 	for i in 4:
 		game.state.places["mush:%d" % i] = [0.06 + i * 0.07, 0.12 + 0.02 * (i % 2)]
+	for id: String in nice:
+		game.state.places[id] = nice[id]
 	game.state.places["fern:3"] = []
 	game.garden.settle()
 	game.ui.rebuild_list()
@@ -126,7 +139,7 @@ func _shoot(scene: String, out: String) -> void:
 		st.snacks_eaten = 212
 		st.butterflies = 9
 		st.scales = st.sheds * 26
-		st.tummy = 58.0
+		st.tummy = o.get("tummy", 58.0)
 		st.mood = 86.0
 		st.xp = Data.xp_needed(st.level) * 0.62
 		st.skin = o.get("skin", Data.SKINS[mini(st.sheds, 9)].key)
@@ -163,7 +176,7 @@ func _shoot(scene: String, out: String) -> void:
 	if o.has("tab"):
 		game.ui._pick_tab(o.tab)
 	if o.has("arrange"):
-		_furnish(game)
+		_furnish(game, o.get("places", {}))
 	for i in 420:
 		await process_frame
 		if i == 60 and o.has("rain"):
@@ -173,12 +186,18 @@ func _shoot(scene: String, out: String) -> void:
 			game.feeding.snacks.clear()
 		if i == 250 and st.level > 1 and not o.has("wish"):
 			game.garden.invite(["frog", "bunny", "duck", "hedgehog"].pick_random())
-			game.feeding.feast()
+			if not o.has("hungry"):
+				game.feeding.feast()
 		if i == 60 and o.has("bubbles"):
 			game._bubble_time()
 		if i == 300 and o.has("scroll"):
 			game.ui._scroll.scroll_vertical = o.scroll
-		if i == 390 and st.level > 1:
+		if i == 415 and o.has("hungry"):
+			for n: int in o.hungry.size():
+				game.feeding._offer(o.hungry[n], "feast", n)
+		if i > 180 and i % 48 == 0 and o.has("bubbles"):
+			game.garden.bubbles.touch(game.garden.bubbles.nearest(game.garden.snek.head()))
+		if i == 390 and st.level > 1 and not o.has("hungry"):
 			game.garden.snek.petted()
 			game.garden.fx.hearts(game.garden.snek.head() - Vector2(0, 16), 5)
 	if o.has("arrange"):
@@ -198,13 +217,23 @@ func _shoot(scene: String, out: String) -> void:
 		"badges": game.ui.open_journal("badges")
 		"settings": game.ui._open("settings")
 		"welcome": game.ui.show_welcome(7.4 * 3600, 48200)
-	for i in 30:
+	if o.has("bubbles"):  # let more of them float up
+		for i in 330:
+			await process_frame
+	if o.has("hungry"):  # the moment Snek spots a snack up close
+		for i in 1500:
+			await process_frame
+			if game.garden.snek._near_food:
+				break
+	for i in 30 if not o.has("hungry") else 6:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var shot := stage.get_texture().get_image()
 	if shot.get_size() != wanted:
 		_fail("%s is %s, want %s" % [scene, shot.get_size(), wanted])
-	if shot.save_png(out.path_join(scene + ".png")) != OK:
+	var file := out.path_join(scene)
+	var saved := shot.save_webp(file + ".webp", true, 0.9) if scene.begins_with("readme_") else shot.save_png(file + ".png")
+	if saved != OK:
 		_fail(scene + " could not be saved")
 	print(scene, " ", shot.get_size(), " fps ", Engine.get_frames_per_second())
 	game.queue_free()
