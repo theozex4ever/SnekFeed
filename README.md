@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="docs/images/banner.webp" alt="Snek Feed: a smiling mint-green snake stretched across a garden, with a cottage, a pond, snacks and small animals around them">
 
 # Snek Feed
 
@@ -9,12 +9,24 @@
 A cozy incremental pet game about feeding **Snek**, a small pastel snake who loves snacks.
 Pet Snek for hearts, buy snacks, watch Snek grow longer, and fill the terrarium with cozy things.
 
-Everything is drawn in code and every sound, including the background music, is synthesized at startup.
-The Python game has no image or audio assets; `assets/` only holds the app icon and Android splash.
+![Snek with starry eyes, about to reach a snack in the garden, beside the snack shop](docs/images/feed.webp)
+
+| | |
+| --- | --- |
+| ![Bubbles floating over the garden while Snek smiles](docs/images/bubbles.webp) | ![Moving a fern in the garden, next to the list of home pieces](docs/images/arrange.webp) |
+| **Bubble time.** Every pop plays the next note of a tune. | **Make it yours.** Put every pond, fern and cottage where you like. |
+| ![A rain shower over Snek's garden](docs/images/rain.webp) | ![The garden at night, lit by lanterns and glowing mushrooms](docs/images/night.webp) |
+| **Listen to the rain.** Showers pass by now and then. | **Stay for the evening.** Lanterns and glowshrooms light up after dark. |
+
+Nothing bad ever happens to Snek. They can't get sick, starve or leave.
 
 **Version 2 is a Godot game** in [`godot/`](godot): the same Snek with drawn art, day and night, hats, critters and a
 journal, for browsers, desktops and phones. See [Snek Feed in Godot](docs/godot.md) to run, test and release it.
-The rest of this page describes the original Python game.
+The pictures above are from this version.
+
+The rest of this page describes the original Python game. Everything in it is drawn in code and every sound,
+including the background music, is synthesized at startup. It has no image or audio assets; `assets/` only holds
+its app icon and Android splash.
 
 ## Run it
 
@@ -100,7 +112,7 @@ The design borrows the parts that make the best games in this space stick.
 7. **Golden butterfly.** A *Cookie Clicker* "golden cookie" visits every minute or two.
    Catching it gives a heart windfall, a x7 heart blessing, or a rain of free snacks.
 8. **Shed skin (prestige).** From Lv 15, Snek can shed. Snek becomes tiny again and the home resets,
-   but Snek keeps Shimmer Scales (+5% hearts each, forever) and unlocks a new pastel skin. The last skin is a rainbow.
+   but Snek keeps Shimmer Scales (+5% hearts each, forever) and unlocks a new pastel skin.
 9. **Offline progress.** The home keeps earning at 50% while you're away, for up to 8 hours.
    A welcome-back card shows what Snek earned.
 
