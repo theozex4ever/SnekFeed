@@ -21,6 +21,7 @@ var blessed := 0.0  ## golden shimmer while a butterfly blessing lasts
 var pointer := Vector2.INF  ## where the player's cursor is, in garden space
 var curiosity := Vector2.INF  ## a butterfly or critter worth watching
 var following := false
+var bathing := false
 var toy := Vector2.INF  ## something to chase and bump, like a bubble
 
 var _trail: PackedVector2Array = []
@@ -315,6 +316,9 @@ func _act(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -> v
 			_food = -1
 			_go_idle(randf_range(0.6, 1.4))
 		return
+	if bathing:
+		_go_idle(0.4)
+		return
 	if following and toy.is_finite():
 		_go_idle(0.4)
 		var approach := clampf(head().distance_to(toy) / 72.0, 0.36, 1.0)
@@ -599,3 +603,13 @@ func _draw_head() -> void:
 	elif toy.is_finite():
 		_pose.mouth = "smile"
 	SnekFace.draw(_head, _skin, hat, face(), head_radius(), _pose)
+
+
+## The bath close-up uses the same body, skin, expressions and hat as the roaming Snek.
+func bath_pose(points: PackedVector2Array, hand: Vector2, happy: bool, delta: float) -> void:
+	segments = points
+	_t += delta
+	_happy = 1.0 if happy else 0.0
+	_look = _look.lerp(face().direction_to(hand), 1.0 - exp(-12.0 * delta))
+	_blink_and_tongue(delta)
+	_render()

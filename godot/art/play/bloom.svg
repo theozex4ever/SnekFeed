@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 100 100">
+ <defs>
+  <radialGradient id="petal"><stop stop-color="#ffe5a5"/><stop offset=".72" stop-color="#fff7db"/><stop offset="1" stop-color="#ffb8ce"/></radialGradient>
+ </defs>
+ <path d="M50 27C20-9-6 39 26 48-10 60 19 103 44 76 54 114 99 88 72 59 113 57 94 6 63 32 77-3 26-4 50 27Z" fill="url(#petal)" stroke="#ffdcb1" stroke-width="3" stroke-linejoin="round"/>
+ <circle cx="50" cy="50" r="20" fill="#ffda74" stroke="#f4a159" stroke-width="3"/>
+ <g fill="#643a58"><ellipse cx="42" cy="49" rx="2.7" ry="4"/><ellipse cx="58" cy="49" rx="2.7" ry="4"/></g>
+ <path d="M46 55q4 5 8 0" stroke="#643a58" fill="none" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

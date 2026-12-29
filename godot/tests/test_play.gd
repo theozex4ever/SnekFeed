@@ -149,6 +149,9 @@ func test_shed_needs_two_presses_and_resets_the_garden() -> void:
 		st.level = 16
 		st.decor.pebble = 5)
 	game.ui._pick_tab("shed")
+	ok(not game.ui._shed_button.is_visible_in_tree(), "changing outfits is separate from shedding")
+	game.ui._style_tabs.get_child(2).pressed.emit()
+	ok(game.ui._shed_button.is_visible_in_tree(), "Shed opens from the wardrobe")
 	game.ui._shed_button.pressed.emit()
 	eq(game.state.sheds, 0, "first press only asks")
 	game.ui._shed_button.pressed.emit()
@@ -250,6 +253,24 @@ func test_long_session_and_every_screen_shape() -> void:
 	await close()
 
 
+func test_wand_stays_clear_of_bowl() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 6
+		st.care.bowl = 1)
+	for size: Vector2i in [Vector2i(390, 844), Vector2i(844, 390), Vector2i(1280, 720)]:
+		tree.root.size = size
+		game._fit()
+		await tree.process_frame
+		await tree.process_frame
+		var wand: Rect2 = game.ui._wand.get_global_rect()
+		ok(game.ui._wand.is_visible_in_tree(), "Bubble time is still one tap away")
+		ok(not wand.intersects(game.ui.free_rect), "shortcut leaves room for every bowl position")
+		ok(game.ui._hud.get_global_rect().encloses(wand), "shortcut fits the top bar")
+		var bowl: Vector2 = on_screen(game.garden.pieces[Plot.BOWL].position)
+		ok(not wand.has_point(bowl), "default bowl is exposed")
+	await close()
+
+
 func test_bubble_time() -> void:
 	await boot(func(st: GameState) -> void: st.level = 6)
 	play(0.1)
@@ -344,16 +365,19 @@ func test_wardrobe_labels_fit_every_screen() -> void:
 		tree.root.size = size
 		game._fit()
 		game.ui.rebuild_list()
-		await tree.process_frame
-		await tree.process_frame
-		for b: Button in game.ui._list.find_children("*", "Button", true, false):
-			if b.get_child_count() == 0 or b.get_child(0).get_child_count() < 2:
-				continue
-			var l: Label = b.get_child(0).get_child(1)
-			ok(l.get_line_count() <= 2, "%s two lines: %s" % [size, l.text])
-			for word in l.text.replace("\n", " ").split(" "):
-				var wide := l.get_theme_font("font").get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
-				ok(wide <= l.size.x, "%s fits: %s (%d in %d)" % [size, word, wide, l.size.x])
+		for page in 2:
+			game.ui._style_tabs.get_child(page).pressed.emit()
+			ok(game.ui._style_pages[page].is_visible_in_tree(), "chosen wardrobe section opens")
+			await tree.process_frame
+			await tree.process_frame
+			for b: Button in game.ui._style_pages[page].find_children("*", "Button", true, false):
+				if b.get_child_count() == 0 or b.get_child(0).get_child_count() < 2:
+					continue
+				var l: Label = b.get_child(0).get_child(1)
+				ok(l.get_line_count() <= 2, "%s two lines: %s" % [size, l.text])
+				for word in l.text.replace("\n", " ").split(" "):
+					var wide := l.get_theme_font("font").get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+					ok(wide <= l.size.x, "%s fits: %s (%d in %d)" % [size, word, wide, l.size.x])
 	game.state.butterflies = 4
 	game.ui.refresh(true)
 	ok(game.ui._goals.any(func(g: Array) -> bool: return g[0].text.begins_with("4/5")), "progress stays live")
@@ -675,4 +699,208 @@ func test_snacks_start_at_game_size_before_the_first_frame() -> void:
 	ok(is_equal_approx(food._sprite.scale.x * food._sprite.texture.get_width(), Food.SIZE), "first draw uses the snack size")
 	near(food._sprite.position.y, -food._drop, "first draw starts in the air")
 	ok(food._shadow.scale.x < 1.0, "the shadow is already scaled")
+	await close()
+
+
+func test_garden_cleanup_and_bath() -> void:
+	await boot()
+	var st: GameState = game.state
+	st.mood = 60.0
+	for i in 3:
+		st.eat("berry")
+	game._process(0.0)
+	eq([st.mood, st.dirt, st.needs_cleanup()], [60.0, 36, true], "food alone cannot keep mood high")
+	game._save()
+	var loaded := SaveStore.new(SAVE).recover(st.saved_at)
+	eq([loaded.dirt, loaded.meals_since_clean], [36, 3], "care survives a restart")
+	var spot: Vector2 = game.care.mess
+	ok(spot.is_finite(), "sparkly poo appears")
+	click(on_screen(spot + Vector2(29, 0)))
+	eq([st.mood, st.needs_cleanup()], [72.0, false], "one tidy reward")
+	game.ui._pick_tab("care")
+	game.ui._bath_button.pressed.emit()
+	ok(game.care.bathing and not game.ui._dock.visible, "bath is a garden activity")
+	ok(game.garden.scenery.bathing and not game.garden.snek.visible, "only the Snek in the tub is visible")
+	ok(not game._bubble_time(), "bath and bubble game are exclusive")
+	var bath: Bath = game.care.bath
+	for patch in bath.spots:
+		click(bath.to_global(patch))
+	eq(bath._progress, 0.0, "tapping does not scrub")
+	drag(bath.to_global(Vector2(40, 50)), bath.to_global(Vector2(450, 50)))
+	eq(bath._progress, 0.0, "scrubbing outside the tub does nothing")
+	drag(bath.to_global(bath.spots[0]), bath.to_global(bath.spots[3]))
+	ok(bath.foam[1] > 0.0 and bath.foam[-1] == 0.0, "foam builds where the sponge travelled")
+	game._back()
+	eq([st.mood, st.dirt, game.care.bathing], [72.0, 36, false], "leaving early keeps the need for a bath")
+	game._on_action("bath", "", 1)
+	bath = game.care.bath
+	eq(bath._progress, 0.0, "a fresh sponge on re-entry")
+	for patch in bath.spots:
+		for i in 2:
+			var p := bath.to_global(patch)
+			drag(p - Vector2(50, 0) * bath.scale, p + Vector2(50, 0) * bath.scale)
+			if bath.rinsing:
+				break
+		if bath.rinsing:
+			break
+	ok(bath.rinsing and st.dirt == 36, "lather needs a rinse before rewarding")
+	bath.begin(bath.to_global(bath.spots[0]))
+	bath.fit(game.ui.free_rect)
+	ok(not bath.dragging and bath.rinsing, "refitting releases the hand and keeps bath progress")
+	for patch in bath.spots:
+		var p := bath.to_global(patch)
+		drag(p - Vector2(55, 0) * bath.scale, p + Vector2(55, 0) * bath.scale)
+		if not game.care.bathing:
+			break
+	eq([st.mood, st.dirt, game.care.bathing], [90.0, 0, false], "finish the rinse for one reward")
+	ok(game.garden.snek.visible and not game.garden.scenery.visible, "finishing the bath brings Snek back")
+	st.bathe()
+	eq(st.mood, 90.0, "no repeat bonus")
+	st.mood = 49.5
+	st.eat("berry")
+	eq(st.mood, 50.0, "snacks can comfort a lonely Snek")
+	st.wish = "berry"
+	ok(st.grant_wish("berry") > 0.0 and st.mood == 50.0, "a wish still awards growth without refilling mood")
+	await close()
+
+
+func test_phone_menus_keep_navigation_in_reach() -> void:
+	await boot()
+	var ui: GameUI = game.ui
+	var previous := Prefs.dark
+	for size: Vector2i in [Vector2i(540, 1170), Vector2i(540, 840), Vector2i(1200, 540)]:
+		tree.root.size = size
+		game._fit()
+		for dark: bool in [false, true]:
+			Prefs.dark = dark
+			ui.build(ui._view, ui._safe, true)
+			ui._pick_tab("stats")
+			ok(ui._details.is_visible_in_tree(), "growth shows live needs")
+			for i in GameUI.DOCK.size():
+				var button: Button = ui._navigation.get_child(i)
+				button.pressed.emit()
+				await tree.process_frame
+				await tree.process_frame
+				eq(ui.tab, GameUI.DOCK[i][0], "switch directly from growth or another tab")
+				ok(not ui._details.visible, "needs stay on the growth page")
+				ok(ui._panel.size.y >= ui._view.y * 0.75, "large phone menu")
+				ok(ui._panel.get_global_rect().encloses(button.get_global_rect()), "navigation stays in panel")
+				ok(button.size.y >= 66 and ui._scroll.size.y >= 136, "room for a finger and a full item")
+				if ui.tab == "snack":
+					var berry := row("berry")
+					ok(ui._scroll.get_global_rect().encloses(berry._pill.get_global_rect()), "first price is in view")
+					eq(berry.get_parent() is GridContainer, ui.portrait, "short displays use rows")
+				if ui.tab == "shed":
+					ok(ui._style_tabs.is_visible_in_tree(), "Style has its own navigation")
+			for kind: String in ["settings", "journal"]:
+				ui._open(kind)
+				for frame in 4:
+					await tree.process_frame
+				var card: Control = ui._modal.get_child(0)
+				ok(Rect2(Vector2.ZERO, ui._view).encloses(card.get_rect()), "%s fits %s" % [kind, size])
+				ui.close_modal()
+	Prefs.dark = previous
+	await close()
+
+
+func test_bath_and_bubble_artwork() -> void:
+	await boot()
+	var ui: GameUI = game.ui
+	ui._pick_tab("care")
+	var tub: Texture2D = load("res://art/icons/bath.svg")
+	var bubbles: Texture2D = load("res://art/icons/bubbles.svg")
+	var textures := func(button: Button) -> Array:
+		return button.find_children("*", "TextureRect", true, false).map(func(icon: TextureRect) -> Texture2D: return icon.texture)
+	var bath: Array = textures.call(ui._bath_button)
+	ok(tub in bath and bubbles not in bath, "Care uses the bathtub")
+	ui._pick_tab("play")
+	ok(bubbles in textures.call(ui._bubble_button), "Bubble time keeps its own illustration")
+	await close()
+
+
+func test_activity_lighting_preserves_the_garden() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 14
+		st.decor.pond = 1
+		st.decor.fern = 1)
+	var garden: Garden = game.garden
+	var pond: Node2D = garden.pieces["pond:0"]
+	var fern: Node2D = garden.pieces["fern:0"]
+	var places := [pond.position, fern.position]
+	garden.time = 0.8
+	garden._process(0.0)
+	var moonlight := garden._tint.color
+	for activity: String in ["bubbles", "trail", "bath"]:
+		fern.z_index = 1
+		game._on_action(activity, "", 1)
+		garden._process(0.0)
+		ok(garden._ground.is_visible_in_tree() and garden._scatter.is_visible_in_tree(), "the lawn stays visible")
+		ok(pond.is_visible_in_tree() and fern.is_visible_in_tree(), "flat and tall decor stay visible")
+		eq([pond.position, fern.position, fern.z_index], places + [0], "the garden stays put behind play")
+		eq(garden._tint.color, Color.WHITE, "the time of day cannot double-tint the game")
+		ok(not garden.weather.visible and not garden._food_layer.visible, "no distractions")
+		game._back()
+		eq(garden._tint.color, moonlight, "night lighting returns immediately")
+		ok(garden.weather.visible and garden._food_layer.visible and garden.snek.visible, "the garden is playable again")
+	await close()
+
+
+func test_sweep_bubbles_and_return_home() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 8
+		st.decor.pebble = 1)
+	var bubbles: Bubbles = game.garden.bubbles
+	var pebble: Node2D = game.garden.pieces["pebble:0"]
+	var old := pebble.position
+	game._bubble_time()
+	ok(game.garden.scenery.visible and pebble.is_visible_in_tree() and pebble.position == old, "bubbles float over the same pebble")
+	var from := bubbles.area.position + bubbles.area.size * Vector2(0.10, 0.55)
+	var to := bubbles.area.position + bubbles.area.size * Vector2(0.90, 0.55)
+	drag(on_screen(from), on_screen(to))
+	ok(not bubbles.dragging and not bubbles._bubbles.is_empty(), "a swipe makes bubbles")
+	for b in bubbles._bubbles:
+		ok(b.from_wand and bubbles.area.has_point(b.pos), "each new bubble follows the wand")
+		b.age = 0.5
+	var n := bubbles._bubbles.size()
+	bubbles.begin(to, 0)
+	bubbles.sweep(from, 0)
+	eq(bubbles.count, n, "one fast pass reaches every bubble")
+	for i in 10:
+		bubbles.sweep(to, 0)
+		bubbles.sweep(from, 0)
+	eq(bubbles._bubbles.size(), Bubbles.BURST, "repeated swipes cannot create unbounded bubbles")
+	bubbles.advance(0.01)
+	eq(bubbles._bubbles.size(), Bubbles.BURST, "blowing borrows the next automatic spawn")
+	game._back()
+	ok(not bubbles.dragging and not bubbles.running and not game.garden.scenery.visible, "back puts the wand away")
+	ok(pebble.is_visible_in_tree() and pebble.position == old, "home is intact")
+	await close()
+
+
+func test_flowers_open_on_visits_and_survive_rotation() -> void:
+	await boot()
+	var trail: FireflyTrail = game.garden.trail
+	tree.root.size = Vector2i(540, 1170)
+	game._fit()
+	game._on_action("trail", "", 1)
+	eq(trail.flowers.size(), 3, "three buds to wake")
+	ok(game.garden.scenery.night, "Firefly Trail gets moonlight even during the day")
+	drag(on_screen(trail.flowers[0]), on_screen(trail.flowers[0]))
+	eq(trail.blooms, 0, "drawing alone cannot open a flower")
+	play(9)
+	eq(trail.blooms, 1, "the first visit opens a bud")
+	var before := trail.flowers.duplicate()
+	tree.root.size = Vector2i(1200, 540)
+	game._fit()
+	ok(trail.flowers != before and trail.blooms == 1, "turning keeps the open flower")
+	for p in trail.flowers:
+		ok(game.garden.snek.roam().has_point(p), "each flower remains reachable")
+	drag(on_screen(trail.flowers[1]), on_screen(trail.flowers[2]))
+	play(15)
+	eq(trail.blooms, 3, "one stroke can finish the garden")
+	var first := trail.flowers[0]
+	trail.begin(Vector2.ZERO)
+	ok(trail.flowers[0] != first and trail.blooms == 0, "the next drawing replants the buds")
+	game._back()
+	ok(not trail.active and not game.garden.scenery.visible, "leaving the trail clears the tint")
 	await close()
