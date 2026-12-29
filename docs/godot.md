@@ -40,7 +40,8 @@ godot/
   scripts/snek.gd        movement, moods and the body
   scripts/snek_face.gd   head, expressions and hats, for soft and pixel skins
   scripts/bubbles.gd     bubble time
-  scripts/firefly_trail.gd   drawing and lighting fireflies
+  scripts/firefly_trail.gd   drawing, lights and flower progress
+  scripts/play_scenery.gd   terrarium lighting for play and bath time
   scripts/game_ui.gd     HUD, shop, dialogs
   art/                   SVG sources, edited directly except heads, face, tails and hats (see below)
   tests/                 rules, saves and whole-game tests
@@ -78,22 +79,55 @@ to change the chirp.
 
 ## Playing in the garden
 
-Tap the level or hearts for growth, Tummy, Mood and income. The gear opens the journal, mute and settings.
-Open Snacks, Home, Play or Snek from the dock. Tap outside, press Back or swipe the title down
-(right in landscape) to dismiss a sheet. The camera stays put. Snek holds Care, Wardrobe and Shed.
+Tap the portrait or hearts for growth, tummy, mood and income. The portrait wears your chosen
+skin and hat. The gear opens My Snek, Journal, Settings and the color switch. Dark mode is saved
+separately from progress and leaves the garden’s day and night cycle unchanged.
 
-- Snacks offers one, five or Max. The price covers what fits in the tummy, on the ground and in your budget.
+Use the five shortcuts along the bottom to switch pages. Tap outside, press Back or swipe the title
+down (right in landscape) to return to the garden. The camera stays put.
+
+- Feed opens the pantry. Choose one, five or Max. The price covers what fits in the tummy, on the
+  ground and in your budget. The tummy bar includes snacks on the way.
 - In Home, choose Arrange. Drop a piece on the basket to store it or tap the basket to bring pieces back.
-- Play opens Bubble time and Firefly Trail. Draw a path and lift your finger. Snek lights each firefly in
-  order for a mood boost. Draw again or tap Done. The bubble wand also starts Bubble time directly.
+- Play opens Bubble time and Firefly Trail in your terrarium. The same lawn and decorations
+  take on pastel colors for bubbles and violet twilight for fireflies. Tap Done to restore the
+  current time of day and weather.
+  - In Bubble time, swipe to blow smiling bubbles for Snek to chase. Tap or sweep through bubbles
+    to pop them. A swipe borrows up to five upcoming bubbles. Automatic bubbles still rise while
+    you rest. Reach 40 pops together for the full end bonus. The shortcut beside the gear
+    starts Bubble time directly from level 2.
+  - In Firefly Trail, draw through the buds and lift your finger. Snek follows the lights in order.
+    A bud opens when Snek visits it. Use as many paths as you like. After all three bloom, the
+    next stroke starts a fresh set. Every completed trail still lifts mood, even if it misses the buds.
+- Care shows mood, cleanliness, the bath and upgrades. Tidy up appears when there’s a mess.
+- Style opens the wardrobe with separate Skins, Hats and Shed tabs. Tap a worn hat to remove it.
+
+## Caring for Snek
+
+![The same terrarium at home, in Bubble time, on the Firefly Trail and at bath time](images/virtual-pet.webp)
+
+The pink bar beside the portrait shows Mood. Tap the portrait for the exact heart multiplier.
+
+- Each meal adds 12 dirt. After three meals, tap the little sparkly poo for 12 Mood. Only one can wait
+  at a time. No mess accumulates while you are away.
+- Open Care → Bath time to set the tub in the garden. Drag the sponge back and forth along Snek.
+  When the first bar fills, sweep the shower over the foam to rinse it off. A finished bath gives
+  half the accumulated dirt as Mood, up to 24. Leaving early is fine.
+- Snacks give one Mood up to 50. Wishes still give extra growth. Pets, visitors, play and care can lift
+  Mood to 100, where hearts earn the full 1.5× bonus.
 
 ## Save recovery in Godot
 
-Each successful checkpoint also attempts an atomic spare copy at `user://save.json.backup`.
-When the main file is missing or malformed, the game can restore this copy. It preserves malformed files
-first and protects newer versions. Version 2 saves and backup codes now carry paid snacks awaiting credit.
-They drop again on load, including a partly eaten snack, with no extra charge. Older saves default to an
-empty queue. Free butterfly feasts are session-only.
+The game continues from `user://save.json`. Each successful checkpoint also attempts an atomic
+spare copy at `user://save.json.backup`, which can restore a missing or malformed main file.
+Recovery preserves malformed files first and protects saves from newer versions.
+If both are absent, the game tries the experimental save (`user://pet-experiment.json` and its spare),
+then the older Python save. It copies usable progress into `save.json` and leaves the source files
+intact. Use a backup code in Settings to move a garden between devices or browser sites.
+
+Version 2 saves and backup codes carry paid snacks awaiting meal credit. They drop again on load,
+including a partly eaten snack, with no extra charge. Older saves default to an empty queue.
+Free butterfly feasts are session-only.
 
 ## Regenerating files
 

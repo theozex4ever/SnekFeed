@@ -47,6 +47,9 @@ var bubbles := 0  ## popped by the player or by Snek
 var best_combo := 0  ## longest bubble streak
 var wand_ready_at := 0.0  ## wall time when bubbles can fly again
 var wish := ""  ## snack Snek is craving; a passing whim, so it is not saved
+var pet_care := false  ## enabled by the experimental game, independent of legacy economy replays
+var meals_since_clean := 0
+var dirt := 0
 var pending_snacks: Array[String] = []  ## paid for, still waiting for meal credit
 var saved_at := 0.0
 
@@ -149,6 +152,24 @@ func digest_rate() -> float:
 	return Data.DIGEST_PER_SEC * (1.0 + 0.3 * care.rub)
 
 
+func needs_cleanup() -> bool:
+	return meals_since_clean >= 3
+
+
+func clean_up() -> bool:
+	if not needs_cleanup():
+		return false
+	meals_since_clean = 0
+	mood = minf(Data.MOOD_MAX, mood + 12.0)
+	return true
+
+
+func bathe() -> void:
+	# A just-washed Snek can still play in the suds, without farming mood.
+	mood = minf(Data.MOOD_MAX, mood + minf(24.0, dirt * 0.5))
+	dirt = 0
+
+
 func mood_decay() -> float:
 	return Data.MOOD_DECAY_PER_SEC * pow(0.75, care.song)
 
@@ -192,7 +213,8 @@ func grant_wish(key: String) -> float:
 	if wish == "" or key != wish:
 		return 0.0
 	wish = ""
-	mood = minf(Data.MOOD_MAX, mood + Data.WISH_MOOD)
+	if not pet_care:
+		mood = minf(Data.MOOD_MAX, mood + Data.WISH_MOOD)
 	return Data.snack(best_snack()).xp * Data.WISH_BONUS
 
 
@@ -208,7 +230,14 @@ func make_wish(roll: float) -> void:
 func eat(key: String, bonus := 0.0) -> int:
 	var row := Data.snack(key)
 	tummy = minf(Data.TUMMY_MAX, tummy + row.fill)
-	mood = minf(Data.MOOD_MAX, mood + Data.MOOD_PER_SNACK)
+	if pet_care:
+		meals_since_clean = mini(3, meals_since_clean + 1)
+		dirt = mini(100, dirt + 12)
+		# Snacks can comfort a lonely pet, but a full bowl cannot keep mood high.
+		if mood < 50.0:
+			mood = minf(50.0, mood + 1.0)
+	else:
+		mood = minf(Data.MOOD_MAX, mood + Data.MOOD_PER_SNACK)
 	snacks_eaten += 1
 	eaten[key] += 1
 	return gain_xp(row.xp + bonus)
@@ -591,6 +620,8 @@ func shed() -> int:
 	mood = 80.0
 	wish = ""
 	pending_snacks.clear()
+	meals_since_clean = 0
+	dirt = 0
 	decor = _zeroes(Data.DECOR)
 	care = _zeroes(Data.CARE)
 	for id: String in places.keys():  # bought again, everything returns to where it stood
@@ -625,6 +656,8 @@ func to_dict() -> Dictionary:
 		d[key] = get(key)
 	for key in _tables():
 		d[key] = get(key).duplicate()
+	d.meals_since_clean = meals_since_clean
+	d.dirt = dirt
 	d.pending_snacks = pending_snacks.duplicate()
 	d.places = places.duplicate(true)
 	return d
@@ -666,6 +699,12 @@ static func from_dict(data: Variant, now := -1.0) -> Dictionary:
 				if not _is_count(data[key][item]):
 					return _bad("%s.%s must be a whole number" % [key, item])
 				target[item] = int(data[key][item])
+	for field: String in ["meals_since_clean", "dirt"]:
+		var value: Variant = data.get(field, 0)
+		var limit := 3 if field == "meals_since_clean" else 100
+		if not _is_count(value) or value > limit:
+			return _bad("invalid " + field)
+		st.set(field, int(value))
 	if data.has("pending_snacks"):
 		var pending: Variant = data.pending_snacks
 		if pending is not Array or pending.size() > Data.MAX_SNACKS_ON_FLOOR:

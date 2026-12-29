@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 500 260">
+ <defs>
+  <linearGradient id="sky" x2=".36" y2="1"><stop stop-color="#a9e4fb"/><stop offset=".7" stop-color="#ddfbf5"/><stop offset="1" stop-color="#fff5c4"/></linearGradient>
+  <linearGradient id="grass" x2="0" y2="1"><stop stop-color="#a3e5ba"/><stop offset="1" stop-color="#72cdab"/></linearGradient>
+ </defs>
+ <rect width="500" height="260" rx="34" fill="url(#sky)"/>
+ <g fill="#fffdf4" opacity=".88">
+  <path d="M285 70q5-22 32-20 15-46 58-19 14 8 17 23 14-11 34 0l5 16Z"/>
+  <path d="M182 30q4-11 18-11 22-30 41 0 15-3 21 11Z"/>
+  <path d="M440 123q3-15 21-16 7-17 39-15v31Z"/>
+ </g>
+ <path d="M0 175Q80 162 174 195T348 184Q449 137 500 149V226Q500 260 466 260H34Q0 260 0 226Z" fill="#b3e4d1"/>
+ <path d="M0 214Q80 165 193 211T395 220Q445 193 500 196V226Q500 260 466 260H34Q0 260 0 226Z" fill="url(#grass)"/>
+ <path d="M10 248Q97 192 240 237T493 244Q485 260 466 260H34Q21 260 10 248" fill="#8bd7a0"/>
+ <g stroke="#5ebda0" stroke-width="4" stroke-linecap="round" fill="none">
+  <path d="m310 220-5-11m7 11 5-14m131 35-5-10m8 9 6-12M70 237l-7-7m10 7 3-11"/>
+ </g>
+ <g fill="#fffaf0"><circle cx="276" cy="239" r="4"/><circle cx="478" cy="214" r="4"/><circle cx="157" cy="219" r="3"/><circle cx="345" cy="233" r="3"/></g>
+ <g fill="#ffdf82"><circle cx="261" cy="237" r="5"/><circle cx="337" cy="227" r="4"/><circle cx="466" cy="220" r="3"/></g>
+ <g fill="white" fill-opacity=".27" stroke="white" stroke-opacity=".84" stroke-width="2">
+  <circle cx="293" cy="115" r="13"/><circle cx="459" cy="48" r="19"/><circle cx="421" cy="196" r="10"/><circle cx="318" cy="89" r="6"/>
+ </g>
+</svg>

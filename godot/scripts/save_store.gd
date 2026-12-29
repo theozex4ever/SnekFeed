@@ -5,13 +5,14 @@ extends RefCounted
 ## cannot understand disables saving instead of being overwritten.
 
 const PATH := "user://save.json"
+const EXPERIMENT_PATH := "user://pet-experiment.json"
 
 var path: String
 var can_save := true
 ## "", restored_backup, invalid_save, unsupported_version, read_failed, preserve_failed or checkpoint_failed
 var problem := ""
 var preserved_path := ""
-var imported := false  ## the state came from the older Python game
+var imported := false  ## the state came from a previous save location
 var away := 0.0
 var earned := 0.0
 
@@ -28,25 +29,22 @@ func recover(now: float, legacy: Array[String] = []) -> GameState:
 		source = path + ".backup"
 		problem = "restored_backup"
 	elif not _exists(path):
-		source = ""
 		for old in legacy:
-			if FileAccess.file_exists(old):
-				source = old
-				break
-		if source == "":
-			return GameState.new(now)
-	imported = source != path and problem != "restored_backup"
+			if not FileAccess.file_exists(old):
+				continue
+			var old_bytes := FileAccess.get_file_as_bytes(old)
+			if FileAccess.get_open_error() != OK:
+				continue
+			var previous := decode(old_bytes, now)
+			if not previous.has("error"):
+				imported = true
+				return _checkpoint_recovery(previous.state, now)
+		return GameState.new(now)
 	var bytes := FileAccess.get_file_as_bytes(source)
 	if FileAccess.get_open_error() != OK:
-		if imported:
-			imported = false
-			return GameState.new(now)
 		return _fresh(now, "read_failed", false)
 	var result := decode(bytes, now)
 	if result.has("error"):
-		if imported:
-			imported = false  # an unusable old save stays where it is, untouched
-			return GameState.new(now)
 		if result.unsupported:
 			return _fresh(now, "unsupported_version", false)
 		if source != path:
@@ -63,7 +61,10 @@ func recover(now: float, legacy: Array[String] = []) -> GameState:
 				return _fresh(now, "unsupported_version", false)
 			return _fresh(now, "invalid_save", true)
 		problem = "restored_backup"
-	var state: GameState = result.state
+	return _checkpoint_recovery(result.state, now)
+
+
+func _checkpoint_recovery(state: GameState, now: float) -> GameState:
 	away = maxf(0.0, now - state.saved_at)
 	earned = state.credit_away(away)
 	state.saved_at = now
@@ -128,19 +129,20 @@ static func import_text(text: String, now: float) -> Dictionary:
 	return decode(text.to_utf8_buffer(), now)
 
 
-## Where the pygame version kept its save on this platform.
+## Prefer a playtester’s Godot garden to any older pygame progress on the same device.
 static func legacy_paths() -> Array[String]:
+	var paths: Array[String] = [EXPERIMENT_PATH, EXPERIMENT_PATH + ".backup"]
 	match OS.get_name():
 		"Android":  # same app id and private folder as the python-for-android build
-			return ["user://snekfeed/save.json"]
+			paths.append("user://snekfeed/save.json")
 		"Windows":
-			return [OS.get_environment("APPDATA").path_join("snekfeed/save.json")]
+			paths.append(OS.get_environment("APPDATA").path_join("snekfeed/save.json"))
 		"Linux":
 			var root := OS.get_environment("XDG_DATA_HOME")
 			if root == "":
 				root = OS.get_environment("HOME").path_join(".local/share")
-			return [root.path_join("snekfeed/save.json")]
-	return []
+			paths.append(root.path_join("snekfeed/save.json"))
+	return paths
 
 
 func _fresh(now: float, why: String, saving: bool) -> GameState:

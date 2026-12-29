@@ -161,6 +161,41 @@ func test_python_save_is_imported_and_left_alone() -> void:
 	eq([store.problem, store.imported, FileAccess.get_file_as_string(old)], ["", false, "garbage"], "bad old saves are ignored, not touched")
 
 
+func test_existing_garden_takes_priority_over_the_playtest() -> void:
+	fresh()
+	var experiment := DIR + "/pet-experiment.json"
+	put('{"version": 2, "level": 15, "dirt": 48}', experiment)
+	put('{"version": 2, "level": 8, "hearts": 777, "saved_at": 1000, "decor": {"fern": 1}, "places": {"fern:0": [0.1, 0.2]}, "pending_snacks": ["berry"]}')
+	var store := SaveStore.new(path)
+	var st := store.recover(1000.0, [experiment])
+	eq([store.imported, st.level, st.hearts, st.dirt, st.meals_since_clean], [false, 8, 777.0, 0, 0], "regular progress and clean defaults")
+	eq(st.places, {"fern:0": [0.1, 0.2]}, "arrangement stays put")
+	eq(st.pending_snacks, ["berry"], "paid snack carries over")
+	DirAccess.remove_absolute(path)
+	store = SaveStore.new(path)
+	st = store.recover(1000.0, [experiment])
+	eq([store.problem, st.level], ["restored_backup", 8], "regular backup also takes priority")
+
+
+func test_playtest_garden_carries_over_once() -> void:
+	fresh()
+	var experiment := DIR + "/pet-experiment.json"
+	var original := '{"version": 2, "level": 12, "dirt": 36, "meals_since_clean": 3, "saved_at": 1000, "decor": {"fern": 1}}'
+	put("damaged", experiment)
+	put(original, experiment + ".backup")
+	var sources: Array[String] = [experiment, experiment + ".backup"]
+	var store := SaveStore.new(path)
+	var st := store.recover(2000.0, sources)
+	eq([store.imported, st.level, st.dirt, st.meals_since_clean], [true, 12, 36, 3], "playtest backup brings over care progress")
+	ok(store.earned > 0.0 and FileAccess.file_exists(path), "offline credit is checkpointed to the regular file")
+	var hearts := st.hearts
+	store = SaveStore.new(path)
+	st = store.recover(2000.0, sources)
+	eq([store.imported, store.earned, st.hearts], [false, 0.0, hearts], "relaunch uses the regular file and credits once")
+	eq(FileAccess.get_file_as_string(experiment), "damaged", "playtest primary is untouched")
+	eq(FileAccess.get_file_as_string(experiment + ".backup"), original, "playtest backup is untouched")
+
+
 func test_backup_codes_travel() -> void:
 	var st := GameState.new(50.0)
 	st.hearts = 777.0

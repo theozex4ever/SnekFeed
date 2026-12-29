@@ -50,6 +50,9 @@ const SCENES := {
 	"phone_tall": [Vector2i(540, 1170), {level = 22, sheds = 3, time = 0.3, hat = "party", tab = "decor"}],
 	"phone_night": [Vector2i(540, 1170), {level = 38, sheds = 9, time = 0.8, hat = "crown"}],
 	"phone_settings": [Vector2i(540, 1170), {level = 12, time = 0.3, open = "settings"}],
+	"play_bath": [Vector2i(1080, 1920), {level = 8, time = 0.3, bath = true, hat = "duck"}],
+	"play_tidy": [Vector2i(1080, 1920), {level = 8, time = 0.3, tidy = true}],
+	"play_care": [Vector2i(1080, 1920), {level = 8, time = 0.3, tab = "care"}],
 	"play_trail": [Vector2i(1080, 1920), {level = 11, time = 0.8, hat = "bow", trail = true}],
 	"play_snacks": [Vector2i(1080, 1920), {level = 11, time = 0.3, tab = "snack"}],
 	"play_1_feed": [Vector2i(1080, 1920), {level = 14, sheds = 2, time = 0.3, hat = "bow"}],
@@ -206,6 +209,10 @@ func _shoot(scene: String, out: String) -> void:
 		var fern: Vector2 = game.garden.pieces["fern:0"].position
 		game.garden.arranger.grab(fern - Vector2(0, 20))
 		game.garden.arranger.carry(fern + Vector2(90, 60))
+	if o.has("bath"):
+		game._on_action("bath", "", 1)
+	if o.has("tidy"):
+		game.state.meals_since_clean = 3
 	if o.has("trail"):
 		game._on_action("trail", "", 1)
 		var trail: FireflyTrail = game.garden.trail

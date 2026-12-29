@@ -34,6 +34,7 @@ var weather := Weather.new()
 var arranger := Arranger.new(self)
 var plot := Plot.new()
 
+var scenery := PlayScenery.new()
 var _ground := ColorRect.new()
 var _scatter := Node2D.new()
 var _flat := Node2D.new()
@@ -81,12 +82,12 @@ func _init() -> void:
 	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sway.shader = preload("res://shaders/sway.gdshader")
 	_items.y_sort_enabled = true
-	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, weather, bubbles, trail, fx, arranger]:
+	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, scenery, snek, _air, weather, bubbles, trail, fx, arranger]:
 		add_child(node)
 	_air.z_index = 2
 	weather.z_index = 2
 	bubbles.z_index = 3
-	trail.z_index = 3
+	trail.z_index = 1  # above the path of the body, below the face
 	fx.z_index = 3
 	var bright := CanvasItemMaterial.new()  # numbers and hearts stay readable at night
 	bright.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
@@ -168,13 +169,15 @@ func _frame(reshaped := false) -> void:
 	var lawn: ShaderMaterial = _ground.material
 	lawn.set_shader_parameter("size", _ground.size)
 	lawn.set_shader_parameter("origin", _ground.position)
+	scenery.bounds = _ground.get_rect()
+	scenery.queue_redraw()
 	bubbles.area = area
 	bubbles.zoom = zoom
 	fx.zoom = zoom
 	weather.cover(area, _ground.get_rect())
 	var before := snek.roam()
 	snek.set_area(area.grow(-10), reshaped)
-	trail.resize(before, snek.roam())
+	trail.resize(before, snek.roam(), zoom)
 	_fireflies.emission_rect_extents = area.size * 0.5
 	_petals.position = area.size * -0.1
 	_petals.emission_rect_extents = area.size * Vector2(0.45, 0.4)
@@ -511,6 +514,7 @@ func invite(key: String) -> void:
 		goal = favorites.pick_random().position + Vector2([-1, 1].pick_random() * 46.0, 22.0)
 	goal = goal.clamp(area.position + Vector2(50, 90), area.end - Vector2(50, 24))
 	critter = Critter.new()
+	critter.visible = not scenery.visible
 	critter.setup(key, area, goal)
 	critter.left.connect(remove_critter)
 	_items.add_child(critter)
@@ -532,6 +536,7 @@ func show_gift() -> void:
 	if gift:
 		return
 	gift = Node2D.new()
+	gift.visible = not scenery.visible
 	var box := Sprite2D.new()
 	box.texture = preload("res://art/fx/gift.svg")
 	box.scale = Vector2.ONE * 58.0 / box.texture.get_width()
@@ -561,19 +566,55 @@ func remove_gift() -> void:
 # --- time -----------------------------------------------------------------------------------------
 
 
+func sync_playfield(bathing := false) -> void:
+	var on := trail.active or bubbles.running or bathing
+	if scenery.visible == on:
+		return
+	scenery.visible = on
+	scenery.night = trail.active
+	scenery.bathing = bathing
+	scenery.queue_redraw()
+	# The tub draws its own close-up of Snek.
+	snek.visible = not bathing
+	fx.visible = not bathing
+	for layer: CanvasItem in [_food_layer, _air, weather, critter, gift]:
+		if layer:
+			layer.visible = not on
+	# Cool the grass under the pink light so it keeps its color.
+	var lawn: ShaderMaterial = _ground.material
+	lawn.set_shader_parameter("grass", Color("bfedf6") if bubbles.running else null)
+	lawn.set_shader_parameter("shade", Color("80d8db") if bubbles.running else null)
+	lawn.set_shader_parameter("light", Color("ffeddf") if bubbles.running else null)
+	if on:
+		lift_home(false)  # even tall pieces must stay behind the path
+	_update_light()
+
+
 func night() -> float:
 	return smoothstep(0.58, 0.68, time) * (1.0 - smoothstep(0.90, 0.99, time))
 
 
 func _process(delta: float) -> void:
 	time = fposmod(time + delta / DAY_SECONDS, 1.0)
+	_update_light()
+	if not scenery.visible:
+		if butterfly and randf() < delta * 14.0:
+			fx.sparkles(butterfly.position, 1, Data.BUTTER, 10)
+		_sort_against_snek()
+	_ripple(delta)
+
+
+func _update_light() -> void:
 	for i in range(1, SKY.size()):
 		if time <= SKY[i][0]:
 			_tint.color = SKY[i - 1][1].lerp(SKY[i][1], inverse_lerp(SKY[i - 1][0], SKY[i][0], time))
 			break
 	_tint.color *= Color.WHITE.lerp(RAIN_TINT, weather.wet)
-	(_ground.material as ShaderMaterial).set_shader_parameter("wet", weather.soaked)
 	var dark := night()
+	if scenery.visible:
+		_tint.color = Color.WHITE
+		dark = float(scenery.night)
+	(_ground.material as ShaderMaterial).set_shader_parameter("wet", 0.0 if scenery.visible else weather.soaked)
 	# Undo part of the night tint, so glowing skins shine without a light of their own.
 	var undo := Color(1.0 / _tint.color.r, 1.0 / _tint.color.g, 1.0 / _tint.color.b)
 	snek.modulate = Color.WHITE.lerp(undo, dark * snek.night_glow())
@@ -584,10 +625,6 @@ func _process(delta: float) -> void:
 	for g in _glows:
 		var pulse := 1.0 if Prefs.calm else 1.0 + 0.14 * sin(now * 1.7 + g.phase)
 		g.node.modulate = Color(g.color, lerpf(g.day, g.night, dark) * pulse)
-	if butterfly and randf() < delta * 14.0:
-		fx.sparkles(butterfly.position, 1, Data.BUTTER, 10)
-	_sort_against_snek()
-	_ripple(delta)
 
 
 ## Snek is one long sprite, so each piece of decor decides whether it stands in front of
