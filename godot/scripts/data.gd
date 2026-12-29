@@ -222,11 +222,11 @@ const RAIN_MIN_SECONDS := 45.0
 const RAIN_MAX_SECONDS := 80.0
 const RAIN_VISITS := 4  # how many times likelier a rain lover is in the rain
 
-# Toasty! The first Warm Rock of a run always gets one; these are the surprise ones.
-const TOASTY_BOOP := 0.06
-const TOASTY_GOLDEN := 0.12
-const TOASTY_BUTTERFLY := 0.12
-const TOASTY_REST := 75.0  # a joke told twice in a row is half as funny
+# Tasty! The first Warm Rock of a run always gets one; these are the surprise ones.
+const TASTY_BOOP := 0.06
+const TASTY_GOLDEN := 0.12
+const TASTY_BUTTERFLY := 0.12
+const TASTY_REST := 75.0  # a joke told twice in a row is half as funny
 
 # --- Visiting critters: decor invites them, tapping them gives a gift -------------
 

@@ -47,6 +47,7 @@ var bubbles := 0  ## popped by the player or by Snek
 var best_combo := 0  ## longest bubble streak
 var wand_ready_at := 0.0  ## wall time when bubbles can fly again
 var wish := ""  ## snack Snek is craving; a passing whim, so it is not saved
+var pending_snacks: Array[String] = []  ## paid for, still waiting for meal credit
 var saved_at := 0.0
 
 
@@ -589,6 +590,7 @@ func shed() -> int:
 	tummy = 35.0
 	mood = 80.0
 	wish = ""
+	pending_snacks.clear()
 	decor = _zeroes(Data.DECOR)
 	care = _zeroes(Data.CARE)
 	for id: String in places.keys():  # bought again, everything returns to where it stood
@@ -623,6 +625,7 @@ func to_dict() -> Dictionary:
 		d[key] = get(key)
 	for key in _tables():
 		d[key] = get(key).duplicate()
+	d.pending_snacks = pending_snacks.duplicate()
 	d.places = places.duplicate(true)
 	return d
 
@@ -663,6 +666,14 @@ static func from_dict(data: Variant, now := -1.0) -> Dictionary:
 				if not _is_count(data[key][item]):
 					return _bad("%s.%s must be a whole number" % [key, item])
 				target[item] = int(data[key][item])
+	if data.has("pending_snacks"):
+		var pending: Variant = data.pending_snacks
+		if pending is not Array or pending.size() > Data.MAX_SNACKS_ON_FLOOR:
+			return _bad("invalid number of pending snacks")
+		for key: Variant in pending:
+			if key is not String or not st.eaten.has(key) or not st.snack_unlocked(key):
+				return _bad("invalid pending snack")
+			st.pending_snacks.append(key)
 	if data.has("places"):
 		if data.places is not Dictionary:
 			return _bad("places must be an object")

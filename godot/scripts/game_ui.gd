@@ -9,10 +9,14 @@ signal action(kind: String, key: String, count: int)
 signal import_requested(text: String)
 signal reset_requested
 
-const TABS := [["snack", "Snacks"], ["decor", "Home"], ["care", "Care"], ["shed", "Shed"]]
+const DOCK := [
+	["snack", "Snacks", "snacks/berry"], ["decor", "Home", "decor/house"],
+	["play", "Play", "icons/star"], ["care", "Snek", "icons/brush"],
+]
+const TITLES := {snack = "Snacks", decor = "Home", play = "Play", care = "Snek", shed = "Snek", menu = "Menu", stats = "Growth"}
 const CONFIRM_SECONDS := 3.0
 const PANEL := Color8(252, 247, 255, 245)
-const TOASTY_FACE := "res://art/toasty.png"  ## put a picture here to replace Snek in the Toasty! joke
+const TASTY_FACE := "res://art/toasty.png"  ## put a picture here to replace Snek in the Tasty! joke
 
 var tab := "snack"
 var bulk := 1
@@ -37,7 +41,23 @@ var _xp_text: Label
 var _tummy: ProgressBar
 var _mood: ProgressBar
 var _mute: Button
-var _tabs := {}
+var _hud: Control
+var _dock: Control
+var _shade: Control
+var _title_label: Label
+var _details: Control
+var _arrange_bar: Control
+var _basket: Button
+var _done: Button
+var _game_hint: Label
+var _guide: Control
+var _arrange_button: Button
+var _sheet_rect: Rect2
+var _swipe_start := Vector2.INF
+var _activity := ""
+var sheet_open := false
+var _bubble_button: Button
+var _snack_bulk := 1
 var _dots := {}
 var _name_label: Label
 var _more: Label
@@ -58,7 +78,7 @@ var _goals: Array[Array] = []  ## [label, reward row] for everything still to ea
 var _shed_confirm := 0.0
 var _toast_queue: Array[Dictionary] = []
 var _toast: PanelContainer
-var _toasty: Control
+var _tasty: Control
 var _hint: PanelContainer
 var _hint_text: Label
 var _frenzy: PanelContainer
@@ -100,40 +120,109 @@ func build(view: Vector2, safe: Vector4, compact: bool) -> void:
 		_root.remove_child(child)
 		child.queue_free()
 	_toast = null
-	_toasty = null
+	_tasty = null
 	_modal = null
 	var m := 10.0 if compact else 14.0
 	var left := safe.x + m
 	var top := safe.y + m
 	var right := view.x - safe.z - m
 	var bottom := view.y - safe.w - m
-	var hud := _build_hud(portrait)
-	var panel := _build_panel()
-	_root.add_child(hud)
-	_root.add_child(panel)
+	var width := right - left
+	var height := bottom - top
+	var top_h := 66.0 if compact else 54.0
+	var dock_h := 98.0 if compact else 82.0
+	var dock_w := minf(width, 540.0)
+	var dock_x := left + (width - dock_w) * 0.5
+	free_rect = Rect2(left, top + top_h, width, height - top_h - dock_h - 6)
+	_hud = _build_hud()
+	_root.add_child(_hud)
+	_place(_hud, Rect2(left, top, width, top_h))
+	_dock = _build_dock()
+	_root.add_child(_dock)
+	_place(_dock, Rect2(dock_x, bottom - dock_h, dock_w, dock_h))
+	_arrange_bar = Look.hbox(12)
+	_basket = Look.button("Basket", Data.CREAM, _show_basket)
+	_basket.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_arrange_bar.add_child(_basket)
+	_arrange_bar.add_child(Look.button("Done", Data.MINT, func() -> void: action.emit("arrange", "", 0)))
+	_root.add_child(_arrange_bar)
+	_place(_arrange_bar, Rect2(dock_x, bottom - top_h, dock_w, top_h))
+	_done = Look.button("Done", Data.CREAM, func() -> void: action.emit("finish", "", 1))
+	_root.add_child(_done)
+	_place(_done, Rect2(right - 104, top, 104, top_h))
+	_game_hint = Look.label("", "body", Data.INK, true)
+	_guide = Look.card(Data.CREAM, 22, 12)
+	_guide.add_child(_game_hint)
+	_root.add_child(_guide)
+	_guide.position = Vector2(left, top)
+	_shade = Control.new()
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_shade.accept_event()
+			close_sheet())
+	_root.add_child(_shade)
+	_root.add_child(_build_panel())
 	if portrait:
-		var panel_h := roundf(view.y * 0.43)
-		panel_rect = Rect2(left, bottom - panel_h, right - left, panel_h)
-		var hud_h := hud.get_combined_minimum_size().y
-		_place(hud, Rect2(left, top, right - left, hud_h))
-		free_rect = Rect2(left, top + hud_h + 6, right - left, bottom - panel_h - top - hud_h - 12)
+		var h := minf(height, maxf(336.0, height * 0.40))
+		_sheet_rect = Rect2(left, bottom - h, width, h)
 	else:
-		var panel_w := clampf(view.x * 0.33, 390.0, 460.0)
-		panel_rect = Rect2(right - panel_w, top, panel_w, bottom - top)
-		if hud.get_combined_minimum_size().x > right - panel_w - m - left:  # squarish screens
-			_root.remove_child(hud)
-			hud.queue_free()
-			hud = _build_hud(true)
-			_root.add_child(hud)
-		var hud_h := hud.get_combined_minimum_size().y
-		_place(hud, Rect2(left, top, right - panel_w - m - left, hud_h))
-		free_rect = Rect2(left, top + hud_h + 4, right - panel_w - m - left, view.y - safe.w - top - hud_h - 6)
-	_place(panel, panel_rect)
+		var w := minf(width, clampf(width * 0.38, 420.0, 520.0))
+		_sheet_rect = Rect2(right - w, top, w, height)
+	_place(_panel, _sheet_rect)
 	_build_overlays()
 	_fill_list()
+	_update_controls()
 	if _modal_kind != "":
 		_open(_modal_kind)
 	refresh(true)
+
+
+func _update_controls() -> void:
+	var playing := _activity != ""
+	_hud.visible = not playing and not _arranging
+	_done.visible = playing
+	_guide.visible = playing and _activity != "bubbles"
+	_dock.visible = not playing and not _arranging and not sheet_open
+	_arrange_bar.visible = _arranging and not sheet_open
+	if sheet_open and not _panel.visible and not Prefs.calm:
+		var slide := Vector2(0, 48) if portrait else Vector2(48, 0)
+		_panel.position = _sheet_rect.position + slide
+		_panel.create_tween().tween_property(_panel, "position", _sheet_rect.position, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_panel.visible = sheet_open
+	_shade.visible = sheet_open
+	panel_rect = _arrange_bar.get_rect() if _arrange_bar.visible else _sheet_rect
+	_wand.visible = _dock.visible and _st.best_level >= Data.BUBBLE_UNLOCK
+
+
+func show_activity(kind: String, hint := "") -> void:
+	_activity = kind
+	_game_hint.text = hint
+	_guide.reset_size()
+	close_sheet()
+
+
+func close_sheet() -> void:
+	sheet_open = false
+	_swipe_start = Vector2.INF
+	_shed_confirm = 0.0
+	_update_controls()
+
+
+func _show_basket() -> void:
+	sheet_open = true
+	_update_controls()
+
+
+func _swipe(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			_swipe_start = e.position
+		elif _swipe_start.is_finite():
+			var delta: Vector2 = e.position - _swipe_start
+			if (delta.y if portrait else delta.x) > 45.0:
+				close_sheet()
+			_swipe_start = Vector2.INF
 
 
 func _place(c: Control, r: Rect2) -> void:
@@ -141,43 +230,43 @@ func _place(c: Control, r: Rect2) -> void:
 	c.size = r.size
 
 
-func _build_hud(two_rows: bool) -> Control:
-	var hud := Look.card(Color(1, 1, 1, 0.94), 24, 0, 6)
-	hud.mouse_filter = Control.MOUSE_FILTER_STOP
-	var style: StyleBoxFlat = hud.get_theme_stylebox("panel")
-	style.content_margin_left = 16
-	style.content_margin_right = 12
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-
+func _build_hud() -> Control:
+	var hud := Look.hbox(8)
+	var wallet := Look.button("", Data.CREAM, _pick_tab.bind("stats"))
+	wallet.accessibility_name = "Hearts and growth"
+	wallet.custom_minimum_size.x = 168
+	Look.paint(wallet, Data.CREAM, 28, 0)
+	hud.add_child(wallet)
 	var money := Look.hbox(8)
 	_heart_icon = Look.icon("icons/heart", 46 if Look.compact else 42)
 	money.add_child(_heart_icon)
-	var amounts := Look.vbox(-4)
-	_hearts = Look.label("0", "huge", Data.INK, true)
-	_rate = Look.label("", "small", Data.INK_SOFT)
-	amounts.add_child(_hearts)
-	amounts.add_child(_rate)
-	money.add_child(amounts)
-	money.custom_minimum_size.x = 176 if Look.compact else 178
-
-	var growth := Look.hbox(8)
-	growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var disc := PanelContainer.new()
-	var px := 54.0 if Look.compact else 50.0
-	var round_box := Look.box(Data.LILAC, 30)
-	round_box.set_border_width_all(3)
-	round_box.border_color = Data.LILAC_DEEP
-	disc.add_theme_stylebox_override("panel", round_box)
-	disc.custom_minimum_size = Vector2(px, px)
-	disc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_level = Look.label("1", "title", Data.INK, true)
+	_hearts = Look.label("0", "big", Data.INK, true)
+	_hearts.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rate = Look.label("", "body", Data.INK_SOFT)
+	money.add_child(_hearts)
+	wallet.add_child(money)
+	money.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	money.alignment = BoxContainer.ALIGNMENT_CENTER
+	hud.add_child(Look.spacer())
+	var level := Look.button("", Data.LILAC, _pick_tab.bind("stats"))
+	level.accessibility_name = "Level, tummy and mood"
+	level.custom_minimum_size.x = 122
+	Look.paint(level, Data.LILAC, 28, 0)
+	_level_disc = level
+	_level = Look.label("", "title", Data.INK, true)
 	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	disc.add_child(_level)
-	_level_disc = disc
-	growth.add_child(disc)
+	level.add_child(_level)
+	_level.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.add_child(level)
+	hud.add_child(Look.spacer())
+	var tools := Look.hbox()
+	tools.custom_minimum_size.x = minf(wallet.custom_minimum_size.x, free_rect.size.x - 322.0)
+	tools.alignment = BoxContainer.ALIGNMENT_END
+	tools.add_child(Look.round_button("icons/gear", _pick_tab.bind("menu"), "Menu"))
+	hud.add_child(tools)
+	_details = Look.vbox(12)
+	_details.add_child(_rate)
 	var grow := Look.vbox(2)
 	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -189,7 +278,7 @@ func _build_hud(two_rows: bool) -> Control:
 	_xp_text = Look.label("", "tiny", Data.INK_SOFT)
 	_xp_text.clip_text = true
 	grow.add_child(_xp_text)
-	growth.add_child(grow)
+	_details.add_child(grow)
 
 	var needs := GridContainer.new()
 	needs.columns = 2
@@ -205,31 +294,33 @@ func _build_hud(two_rows: bool) -> Control:
 	needs.add_child(Look.label("Mood", "small", Data.INK, true))
 	needs.add_child(_mood)
 
-	var buttons := Look.hbox(6)
-	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_details.add_child(needs)
 	_mute = Look.round_button("icons/sound", func() -> void: action.emit("mute", "", 1), "Mute sounds and music")
-	buttons.add_child(_mute)
-	buttons.add_child(Look.round_button("icons/book", _open.bind("journal"), "Journal"))
-	buttons.add_child(Look.round_button("icons/gear", _open.bind("settings"), "Settings"))
-
-	if two_rows:
-		var rows := Look.vbox(6)
-		var first := Look.hbox(8)
-		first.add_child(money)
-		first.add_child(Look.spacer())
-		first.add_child(buttons)
-		var second := Look.hbox(16)
-		second.add_child(growth)
-		second.add_child(needs)
-		rows.add_child(first)
-		rows.add_child(second)
-		hud.add_child(rows)
-	else:
-		var line := Look.hbox(14)
-		for part: Control in [money, growth, needs, buttons]:
-			line.add_child(part)
-		hud.add_child(line)
 	return hud
+
+
+func _build_dock() -> Control:
+	_dots.clear()
+	var dock := Look.card(Data.CREAM, 32, 6, 6)
+	var line := Look.hbox(2)
+	dock.add_child(line)
+	for item: Array in DOCK:
+		var b := Look.button(item[1], Data.CREAM, _pick_tab.bind(item[0]))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.icon = load("res://art/%s.svg" % item[2])
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.expand_icon = true
+		Look.paint(b, Data.CREAM, 26, 3)
+		line.add_child(b)
+		var dot := Look.card(Data.PINK_DEEP, 7, 0, 0)
+		dot.custom_minimum_size = Vector2(13, 13)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(dot)
+		dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		dot.position += Vector2(-18, 3)
+		_dots[item[0]] = dot
+	return dock
 
 
 func _build_panel() -> Control:
@@ -239,46 +330,43 @@ func _build_panel() -> Control:
 	_basket_offered = false
 	var all := Look.vbox(10)
 	panel.add_child(all)
-	var tabs := Look.hbox(6)
-	_tabs.clear()
-	for t: Array in TABS:
-		var b := Look.button(t[1], Data.LILAC, _pick_tab.bind(t[0]))
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.clip_text = true
-		tabs.add_child(b)
-		_tabs[t[0]] = b
-	for key: String in _tabs:
-		var dot := Look.card(Data.PINK_DEEP, 7, 0, 0)
-		dot.custom_minimum_size = Vector2(13, 13)
-		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		dot.position += Vector2(-15, 2)
-		_tabs[key].add_child(dot)
-		_dots[key] = dot
-	all.add_child(tabs)
+	var header := Look.hbox()
+	_title_label = Look.label("", "big", Data.INK, true)
+	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_title_label.gui_input.connect(_swipe)
+	header.add_child(_title_label)
+	header.add_child(_mute)
+	header.add_child(Look.round_button("icons/close", close_sheet, "Close"))
+	all.add_child(header)
+	all.add_child(_details)
 
 	var bulk_line := Look.hbox(6)
 	bulk_line.add_child(Look.label("Buy", "small", Data.INK_SOFT, true))
-	for amount: int in [1, 10, 0]:
-		var b := Look.button("Max" if amount == 0 else "x%d" % amount, Data.MINT, func() -> void:
-			bulk = amount
+	for index in 3:
+		var b := Look.button("", Data.MINT, func() -> void:
+			var amount := _batch_size(index)
+			if tab == "snack":
+				_snack_bulk = amount
+			else:
+				bulk = amount
 			Sfx.play("tap")
 			_paint_bulk()
 			refresh(true))
-		b.set_meta("amount", amount)
+		b.set_meta("batch", index)
 		b.custom_minimum_size = Vector2(64, 44 if Look.compact else 32)
 		b.add_theme_font_size_override("font_size", Look.size("small"))
 		bulk_line.add_child(b)
 	bulk_line.add_child(Look.spacer())
-	var arrange := Look.button("Arrange", Data.LILAC, func() -> void: action.emit("arrange", "", 1))
-	arrange.custom_minimum_size = Vector2(0, 44 if Look.compact else 32)
-	arrange.add_theme_font_size_override("font_size", Look.size("small"))
-	arrange.icon = load("res://art/icons/move.svg")
-	arrange.expand_icon = true
-	arrange.custom_minimum_size.x = 122 if Look.compact else 104
-	arrange.tooltip_text = "Move your home items around"
-	Look.paint(arrange, Data.BUTTER, 12, 6)
-	bulk_line.add_child(arrange)
+	_arrange_button = Look.button("Arrange", Data.LILAC, func() -> void: action.emit("arrange", "", 1))
+	_arrange_button.custom_minimum_size = Vector2(0, 44 if Look.compact else 32)
+	_arrange_button.add_theme_font_size_override("font_size", Look.size("small"))
+	_arrange_button.icon = load("res://art/icons/move.svg")
+	_arrange_button.expand_icon = true
+	_arrange_button.custom_minimum_size.x = 122 if Look.compact else 104
+	_arrange_button.tooltip_text = "Move your home items around"
+	Look.paint(_arrange_button, Data.BUTTER, 12, 6)
+	bulk_line.add_child(_arrange_button)
 	all.add_child(bulk_line)
 	_bulk_line = bulk_line
 
@@ -326,7 +414,7 @@ func _build_bubbles() -> void:
 	var icon: TextureRect = _wand.get_node("Icon")
 	icon.position = _wand.size * 0.14
 	icon.size = _wand.size * 0.72
-	_wand.position = Vector2(free_rect.position.x + 4.0, free_rect.end.y - _wand.size.y - 8.0)
+	_wand.position = Vector2(free_rect.end.x - _wand.size.x - 4.0, free_rect.end.y - _wand.size.y - 8.0)
 	_wand.visible = false
 	_root.add_child(_wand)
 
@@ -342,7 +430,16 @@ func _build_bubbles() -> void:
 
 
 func show_bubbles(unlocked: bool, show: Bubbles, rest: float) -> void:
-	_wand.visible = unlocked and not show.running and not _arranging
+	if show.running and _activity != "bubbles":
+		show_activity("bubbles")
+	elif not show.running and _activity == "bubbles":
+		show_activity("")
+	_wand.visible = unlocked and _dock.visible
+	if _bubble_button:
+		_bubble_button.disabled = not unlocked or rest > 0.0
+		_bubble_button.text = "Bubble time" if unlocked else "Bubble time · Level %d" % Data.BUBBLE_UNLOCK
+		if rest > 0.0:
+			_bubble_button.text = "Bubble wand refilling"
 	_wand.disabled = rest > 0.0
 	# The bubbles slowly come back into view. No countdown: there is nothing to hurry for.
 	(_wand.get_node("Icon") as TextureRect).modulate.a = 1.0 if rest <= 0.0 else 0.15 + 0.4 * (1.0 - rest / Data.BUBBLE_REST)
@@ -351,13 +448,16 @@ func show_bubbles(unlocked: bool, show: Bubbles, rest: float) -> void:
 	_streak.visible = show.running
 	if show.running:
 		_streak_text.text = str(show.count) if show.combo < 3 else "%d   streak %d" % [show.count, show.combo]
-		_float(_streak, free_rect.end.y - 14.0, 1.0)
+		_streak.reset_size()
+		_streak.position = _hud.position
 
 
 func _pick_tab(key: String) -> void:
 	if _arranging:
 		action.emit("arrange", "", 0)
 	tab = key
+	sheet_open = true
+	_update_controls()
 	_shed_confirm = 0.0
 	Sfx.play("tap")
 	_fill_list()
@@ -365,10 +465,18 @@ func _pick_tab(key: String) -> void:
 	refresh(true)
 
 
+func _batch_size(index: int) -> int:
+	# Ten snacks would always exceed the limit of eight on the floor.
+	return [1, 5 if tab == "snack" else 10, 0][index]
+
+
 func _paint_bulk() -> void:
+	var selected := _snack_bulk if tab == "snack" else bulk
 	for b in _bulk_line.get_children():
-		if b.has_meta("amount"):
-			Look.paint(b, Data.MINT if b.get_meta("amount") == bulk else Color8(240, 234, 246), 12, 4)
+		if b.has_meta("batch"):
+			var amount := _batch_size(b.get_meta("batch"))
+			b.text = "Max" if amount == 0 else "x%d" % amount
+			Look.paint(b, Data.MINT if amount == selected else Color8(240, 234, 246), 12, 4)
 
 
 func _fill_list() -> void:
@@ -381,10 +489,35 @@ func _fill_list() -> void:
 	_more = null
 	_basket_note = null
 	_size_bar = null
-	for key: String in _tabs:
-		Look.paint(_tabs[key], Data.LILAC if key == tab else Color8(240, 234, 246), 14, 6)
-	_bulk_line.visible = tab == "decor" and not _arranging
+	_bubble_button = null
+	_title_label.text = "Basket" if _arranging else TITLES[tab]
+	_details.visible = tab == "stats"
+	_mute.visible = tab == "menu"
+	_bulk_line.visible = tab in ["decor", "snack"] and not _arranging
+	_arrange_button.visible = tab == "decor"
 	_paint_bulk()
+	match tab:
+		"stats":
+			_list.add_child(Look.button("Care for " + _st.name, Data.MINT, _pick_tab.bind("care")))
+			return
+		"menu":
+			_list.add_child(Look.button("Journal", Data.MINT, open_journal))
+			_list.add_child(Look.button("Settings", Data.LILAC, _open.bind("settings")))
+			return
+		"play":
+			_bubble_button = Look.button("Bubble time", Data.SKY, func() -> void: action.emit("bubbles", "", 1))
+			_bubble_button.disabled = _st.best_level < Data.BUBBLE_UNLOCK
+			_list.add_child(_bubble_button)
+			_list.add_child(Look.button("Firefly Trail", Data.BUTTER, func() -> void: action.emit("trail", "", 1)))
+			_list.add_child(Look.wrapped("Draw a glowing path and let %s follow the lights." % _st.name))
+			return
+		"care", "shed":
+			var pages := Look.hbox()
+			for page: String in ["care", "shed"]:
+				var b := Look.button("Care" if page == "care" else "Wardrobe & Shed", Data.MINT if page == tab else Color.WHITE, _pick_tab.bind(page))
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				pages.add_child(b)
+			_list.add_child(pages)
 	if tab == "shed":
 		_fill_wardrobe()
 		return
@@ -441,6 +574,7 @@ func _refresh_size() -> void:
 
 func set_arranging(on: bool) -> void:
 	_arranging = on
+	close_sheet()
 	_arrange_hint = on
 	if on:
 		tab = "decor"
@@ -455,6 +589,7 @@ func offer_basket(on: bool) -> void:
 	if on == _basket_offered:
 		return
 	_basket_offered = on
+	_basket.text = "Release to put away" if on else "Basket"
 	(_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Data.MINT.lightened(0.3) if on else PANEL
 	if _basket_note:
 		_basket_note.text = _basket_text()
@@ -657,7 +792,7 @@ func _process(delta: float) -> void:
 	_xp.value = lerpf(_xp.value, _st.xp / Data.xp_needed(_st.level), 1.0 - exp(-10.0 * delta))
 	_tummy.value = lerpf(_tummy.value, _st.tummy / Data.TUMMY_MAX, 1.0 - exp(-10.0 * delta))
 	_mood.value = lerpf(_mood.value, _st.mood / Data.MOOD_MAX, 1.0 - exp(-10.0 * delta))
-	_frenzy.visible = _st.frenzy_left > 0.0
+	_frenzy.visible = _st.frenzy_left > 0.0 and _dock.visible
 	_frenzy_bar.value = _st.frenzy_left / Data.FRENZY_SECONDS
 	if _shed_confirm > 0.0:
 		_shed_confirm -= delta
@@ -685,20 +820,20 @@ func refresh(_force := false) -> void:
 	var rate := _st.passive_rate()
 	_rate.text = "+%s per sec" % Num.short(rate)
 	_rate.add_theme_color_override("font_color", Color8(176, 112, 24) if _st.frenzy_left > 0.0 else Data.INK_SOFT)
-	_level.text = str(_st.level)
+	_level.text = "Lv. %d" % _st.level
 	_xp_text.text = "%s / %s" % [Num.short(_st.xp), Num.short(Data.xp_needed(_st.level))]
 	_mood.tooltip_text = "Mood bonus x%.2f" % _st.mood_mult()
 	(_mute.get_node("Icon") as TextureRect).texture = load("res://art/icons/%s.svg" % ("mute" if Sfx.muted else "sound"))
 	_name_label.text = _st.name
 	for key: String in _dots:
-		_dots[key].visible = key != tab and _news(key)
+		_dots[key].visible = _news(key)
 	# Show what is unlocked plus the next two surprises, not a wall of question marks.
 	var teasers := 0
 	for row in _rows:
 		if _st.level < row.row.unlock:
 			teasers += 1
 		row.visible = teasers <= 2
-		row.refresh(_st, _feeding, bulk)
+		row.refresh(_st, _feeding, _snack_bulk if tab == "snack" else bulk)
 	if _more:
 		_more.visible = teasers > 2
 		_more.text = "%d more surprises as %s grows" % [teasers - 2, _st.name]
@@ -714,13 +849,13 @@ func refresh(_force := false) -> void:
 ## A tab earns its dot when it holds something new that can be had right now.
 func _news(key: String) -> bool:
 	match key:
-		"shed":
-			return _st.shed_gain() > 0
+		"play":
+			return false
 		"decor":
 			return Data.DECOR.any(func(d: Dictionary) -> bool:
 				return _st.level >= d.unlock and _st.decor[d.key] == 0 and _st.hearts >= d.cost)
 		"care":
-			return Data.CARE.any(func(c: Dictionary) -> bool:
+			return _st.shed_gain() > 0 or Data.CARE.any(func(c: Dictionary) -> bool:
 				return _st.level >= c.unlock and _st.care[c.key] == 0 and _st.hearts >= c.cost)
 	return _st.wish != "" and _feeding.denial(_st.wish) == ""
 
@@ -753,7 +888,7 @@ func _refresh_hint() -> void:
 			text = "Home items earn hearts on their own"
 		elif _st.snacks_eaten > 0 and _st.level < 3:
 			text = "Snacks help %s grow" % _st.name
-	_hint.visible = text != "" and not _streak.visible
+	_hint.visible = text != "" and _activity == "" and not sheet_open
 	_hint_text.text = text
 
 
@@ -823,20 +958,20 @@ func _next_toast() -> void:
 
 
 ## Someone peeks out from behind the shop panel, says one word and is gone again.
-func toasty() -> void:
-	if _toasty:
-		_toasty.queue_free()
+func tasty() -> void:
+	if _tasty:
+		_tasty.queue_free()
 	var peek := Control.new()
-	_toasty = peek
+	_tasty = peek
 	peek.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var px := minf(210.0, free_rect.size.y * 0.42)
-	var word := Look.label("Toasty!", "huge", Data.BUTTER, true)
+	var word := Look.label("Tasty!", "huge", Data.BUTTER, true)
 	word.add_theme_font_size_override("font_size", int(px * 0.25))
 	word.add_theme_color_override("font_outline_color", Color8(150, 62, 40))
 	word.add_theme_constant_override("outline_size", int(px * 0.08))
 	word.rotation = -0.12
 	word.reset_size()
-	var face := _toasty_face()
+	var face := _tasty_face()
 	face.size = Vector2(px, px)
 	face.pivot_offset = face.size * 0.5
 	face.rotation = -0.14
@@ -850,7 +985,10 @@ func toasty() -> void:
 
 	var out := Vector2(panel_rect.position.x - peek.size.x + px * 0.08, free_rect.end.y - px * 1.12)
 	var away := Vector2(peek.size.x, 0)
-	if portrait:
+	if not sheet_open:
+		out = Vector2(free_rect.end.x - peek.size.x, free_rect.end.y - px)
+		away = Vector2(0, px + _view.y - free_rect.end.y)
+	elif portrait:
 		out = Vector2(free_rect.end.x - peek.size.x, panel_rect.position.y - px * 0.93)
 		away = Vector2(0, px)
 	peek.position = out
@@ -867,14 +1005,14 @@ func toasty() -> void:
 		tween.tween_property(peek, "position", out + away, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_callback(func() -> void:
 		peek.queue_free()
-		_toasty = null)
+		_tasty = null)
 
 
 ## Your own picture if there is one, otherwise Snek as dressed right now.
-func _toasty_face() -> Control:
-	if ResourceLoader.exists(TOASTY_FACE):
+func _tasty_face() -> Control:
+	if ResourceLoader.exists(TASTY_FACE):
 		var photo := TextureRect.new()
-		photo.texture = load(TOASTY_FACE)
+		photo.texture = load(TASTY_FACE)
 		photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -915,6 +1053,7 @@ func open_journal(page := "snacks") -> void:
 
 
 func _open(kind: String) -> void:
+	close_sheet()
 	if _modal:
 		_modal.queue_free()
 	_modal_kind = kind

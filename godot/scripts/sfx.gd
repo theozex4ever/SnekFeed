@@ -7,7 +7,7 @@ const VOICES := 12
 const LEVELS := {
 	pet = -5.0, plop = -5.0, buy = -3.0, munch = -4.0, level = -4.0, flutter = -5.0, deny = -4.0, shed = -5.0,
 	tap = -7.0, badge = -3.0, greet = -6.0, boop = -6.0, pop = -5.0, blow = -3.0, yawn = -4.0, sneeze = -4.0,
-	hat = -3.0, chime = -6.0, finale = -3.0, toasty = -1.0, chip_pet = -3.0, chip_munch = -2.0, chip_tap = -4.0, chip_boop = -2.0,
+	hat = -3.0, chime = -6.0, finale = -3.0, tasty = -5.0, chip_pet = -3.0, chip_munch = -2.0, chip_tap = -4.0, chip_boop = -2.0,
 	chip_level = -2.0,
 }
 ## Quick sounds vary in pitch so repeats never grate.

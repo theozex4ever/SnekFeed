@@ -20,6 +20,7 @@ var night := false  ## Snek dozes off more easily after dark
 var blessed := 0.0  ## golden shimmer while a butterfly blessing lasts
 var pointer := Vector2.INF  ## where the player's cursor is, in garden space
 var curiosity := Vector2.INF  ## a butterfly or critter worth watching
+var following := false
 var toy := Vector2.INF  ## something to chase and bump, like a bubble
 
 var _trail: PackedVector2Array = []
@@ -217,7 +218,7 @@ func _forward() -> Vector2:
 
 
 ## Where the head may go. Ears and hats need headroom.
-func _roam() -> Rect2:
+func roam() -> Rect2:
 	var side := radius * 1.7
 	return area.grow_individual(-side, -radius * 2.6, -side, -radius * 1.7)
 
@@ -314,6 +315,11 @@ func _act(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -> v
 			_food = -1
 			_go_idle(randf_range(0.6, 1.4))
 		return
+	if following and toy.is_finite():
+		_go_idle(0.4)
+		var approach := clampf(head().distance_to(toy) / 72.0, 0.36, 1.0)
+		_slither(toy, dt, 160.0 * approach, 6.0 / approach)
+		return
 	if not (state == Mood.SLEEP and tummy_full):  # in a food coma, snacks wait
 		var best := INF
 		for id: int in feeding.snacks:
@@ -374,7 +380,7 @@ func _go_idle(seconds: float) -> void:
 
 
 func _random_point() -> Vector2:
-	var inner := _roam()
+	var inner := roam()
 	var p := inner.get_center()
 	for _i in 8:
 		p = inner.position + Vector2(randf(), randf()) * inner.size
@@ -387,7 +393,7 @@ func _slither(target: Vector2, dt: float, speed: float, turn: float) -> void:
 	heading += clampf(angle_difference(heading, head().angle_to_point(target)), -turn * dt, turn * dt)
 	_wiggle += dt * speed / (radius * 0.95)  # long, lazy curves however big Snek gets
 	var step := Vector2.from_angle(heading + sin(_wiggle) * 0.6) * speed * dt
-	var inner := _roam()
+	var inner := roam()
 	segments[0] = (head() + step).clamp(inner.position, inner.end)
 
 

@@ -140,8 +140,9 @@ void fragment() {
 	} else {
 		col = mix(col, light.rgb, 0.62 * smoothstep(-0.15, 0.7, lit) * (1.0 - 0.6 * paint.a));
 		col = mix(col, belly.rgb, 0.7 * (1.0 - smoothstep(-0.62, -0.38, lit)));
-		col = mix(col, dark.rgb, 0.55 * (1.0 - smoothstep(-1.0, -0.55, lit)));
-		// A plush sheen rather than a wet one.
+		col = mix(col, dark.rgb, 0.67 * (1.0 - smoothstep(-1.0, -0.52, lit)));
+		// Soft edge shading also rounds sections facing straight into the light.
+		col *= 1.0 - 0.095 * smoothstep(0.62, 0.98, abs(q.y));
 		col += 0.13 * (1.0 - smoothstep(0.0, 0.24, abs(lit - 0.56)));
 	}
 	if (pattern >= 13) {  // a glint runs down the body of a gift skin

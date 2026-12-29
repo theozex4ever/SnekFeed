@@ -32,6 +32,8 @@ var _claimed := -1
 
 func _init(state: GameState) -> void:
 	_state = state
+	for key in state.pending_snacks:
+		_offer(key, "manual")
 
 
 ## Why a purchase would be refused: "" (allowed), cap, locked, full or hearts.
@@ -47,11 +49,22 @@ func denial(key: String) -> String:
 	return ""
 
 
+## Each snack reserves its fill immediately, including the last one that tops off the tummy.
+func available(key: String) -> int:
+	if denial(key) != "":
+		return 0
+	var row := Data.snack(key)
+	var left := Data.MAX_SNACKS_ON_FLOOR - snacks.size()
+	var room := ceili((Data.TUMMY_MAX - _state.tummy - reserved_fill()) / row.fill)
+	return floori(minf(mini(left, room), _state.hearts / row.cost))
+
+
 ## Charge for and offer a snack. Returns its id, or -1 when denied.
 func buy(key: String) -> int:
 	if denial(key) != "":
 		return -1
 	_state.buy_snack(key, reserved_fill())
+	_state.pending_snacks.append(key)
 	return _offer(key, "manual")
 
 
@@ -99,6 +112,7 @@ func advance(dt: float) -> Dictionary:
 	if snacks.is_empty():
 		var key := _state.auto_bowl_pick(0.0)
 		if key != "":
+			_state.pending_snacks.append(key)
 			_offer(key, "bowl")
 	if _claimed < 0:
 		return {}
@@ -106,6 +120,8 @@ func advance(dt: float) -> Dictionary:
 	s.chewed += dt
 	if s.chewed < Data.CHEW_SECONDS:
 		return {}
+	if s.source != "feast":
+		_state.pending_snacks.erase(s.key)
 	snacks.erase(_claimed)
 	_claimed = -1
 	var bonus := _state.grant_wish(s.key)
