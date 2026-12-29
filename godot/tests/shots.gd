@@ -23,8 +23,8 @@ const SCENES := {
 	"readme_feed": [Vector2i(1600, 900), {level = 13, time = 0.3, skin = "mint", tummy = 12.0, hungry = ["berry", "blue"]}],
 	"readme_bubbles": [Vector2i(1600, 900), {level = 12, time = 0.25, skin = "mint", tab = "care", bubbles = true}],
 	"readme_arrange": [Vector2i(1600, 900), {level = 17, time = 0.3, skin = "mint", arrange = true, places = NICE_HOME}],
-	"readme_rain": [Vector2i(1600, 900), {level = 18, time = 0.3, skin = "mint", rain = 60.0, tab = "decor"}],
-	"readme_night": [Vector2i(1600, 900), {level = 27, time = 0.8, skin = "mint", tab = "decor"}],
+	"readme_rain": [Vector2i(1600, 900), {level = 18, time = 0.3, skin = "mint", rain = 60.0}],
+	"readme_night": [Vector2i(1600, 900), {level = 27, time = 0.8, skin = "mint"}],
 	"skin_dragon": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "dragon"}],
 	"skin_boba": [Vector2i(1280, 720), {level = 11, sheds = 1, time = 0.3, skin = "boba"}],
 	"skin_calico": [Vector2i(1280, 720), {level = 14, sheds = 1, time = 0.3, skin = "calico"}],
@@ -38,8 +38,8 @@ const SCENES := {
 	"rainbow": [Vector2i(1280, 720), {level = 14, sheds = 2, time = 0.3, rain = 0.9}],
 	"arrange": [Vector2i(1920, 1080), {level = 17, sheds = 1, time = 0.3, arrange = true}],
 	"phone_arrange": [Vector2i(540, 1170), {level = 17, sheds = 1, time = 0.3, arrange = true}],
-	"toasty": [Vector2i(1280, 720), {level = 9, sheds = 1, time = 0.3, skin = "mermaid", tab = "decor", toasty = true}],
-	"phone_toasty": [Vector2i(540, 1170), {level = 9, sheds = 1, time = 0.3, hat = "bow", toasty = true}],
+	"toasty": [Vector2i(1280, 720), {level = 9, sheds = 1, time = 0.3, skin = "mermaid", tab = "decor", tasty = true}],
+	"phone_toasty": [Vector2i(540, 1170), {level = 9, sheds = 1, time = 0.3, hat = "bow", tasty = true}],
 	"skin_sky": [Vector2i(1280, 720), {level = 14, sheds = 3, time = 0.3}],
 	"skin_rose": [Vector2i(1280, 720), {level = 14, sheds = 5, time = 0.3}],
 	"journal": [Vector2i(1280, 720), {level = 24, sheds = 4, time = 0.3, open = "journal"}],
@@ -50,6 +50,8 @@ const SCENES := {
 	"phone_tall": [Vector2i(540, 1170), {level = 22, sheds = 3, time = 0.3, hat = "party", tab = "decor"}],
 	"phone_night": [Vector2i(540, 1170), {level = 38, sheds = 9, time = 0.8, hat = "crown"}],
 	"phone_settings": [Vector2i(540, 1170), {level = 12, time = 0.3, open = "settings"}],
+	"play_trail": [Vector2i(1080, 1920), {level = 11, time = 0.8, hat = "bow", trail = true}],
+	"play_snacks": [Vector2i(1080, 1920), {level = 11, time = 0.3, tab = "snack"}],
 	"play_1_feed": [Vector2i(1080, 1920), {level = 14, sheds = 2, time = 0.3, hat = "bow"}],
 	"play_2_night": [Vector2i(1080, 1920), {level = 33, sheds = 6, time = 0.8, hat = "wizard", tab = "decor"}],
 	"play_3_wardrobe": [Vector2i(1080, 1920), {level = 24, sheds = 4, time = 0.3, hat = "flower", tab = "shed", scroll = 440}],
@@ -204,8 +206,15 @@ func _shoot(scene: String, out: String) -> void:
 		var fern: Vector2 = game.garden.pieces["fern:0"].position
 		game.garden.arranger.grab(fern - Vector2(0, 20))
 		game.garden.arranger.carry(fern + Vector2(90, 60))
-	if o.has("toasty"):
-		game._toasty()  # caught in the middle of its second on screen
+	if o.has("trail"):
+		game._on_action("trail", "", 1)
+		var trail: FireflyTrail = game.garden.trail
+		trail.begin(Vector2(-160, -180))
+		for i in 40:
+			trail.extend(Vector2(-160 + 8 * i, -180 + 10 * i + sin(i * 0.16) * 100))
+		trail.drawing = false
+	if o.has("tasty"):
+		game._tasty()  # caught in the middle of its second on screen
 	if o.has("love"):
 		game.garden.snek.adore()
 	if o.has("wish"):
@@ -227,7 +236,16 @@ func _shoot(scene: String, out: String) -> void:
 				break
 	for i in 30 if not o.has("hungry") else 6:
 		await process_frame
-	await RenderingServer.frame_post_draw
+	# Frame the outfit above the open sheet in the store photos.
+	if o.get("tab") == "shed" and not o.has("open"):
+		var snek: Snek = game.garden.snek
+		var centre: Vector2 = game.ui.free_rect.get_center()
+		if game.ui.portrait:
+			centre.y = lerpf(game.ui.free_rect.position.y, game.ui.panel_rect.position.y, 0.48)
+		else:
+			centre.x = lerpf(game.ui.free_rect.position.x, game.ui.panel_rect.position.x, 0.48)
+		snek.position = game._to_garden(centre) - snek.head()
+	RenderingServer.force_draw()
 	var shot := stage.get_texture().get_image()
 	if shot.get_size() != wanted:
 		_fail("%s is %s, want %s" % [scene, shot.get_size(), wanted])

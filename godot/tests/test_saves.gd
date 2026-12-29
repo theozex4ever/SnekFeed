@@ -170,3 +170,35 @@ func test_backup_codes_travel() -> void:
 	eq(SaveStore.import_text(JSON.stringify(st.to_dict()), 60.0).state.hearts, 777.0, "raw json")
 	for text: String in ["", "hello", "SNEK2:", "SNEK2:!!!!", "SNEK2:aGVsbG8="]:
 		ok(SaveStore.import_text(text, 60.0).has("error"), "rejects '%s'" % text)
+
+
+func test_restore_spare_copy_after_corruption() -> void:
+	fresh()
+	var st := GameState.new(100.0)
+	st.level = 7
+	st.hearts = 1000.0
+	var feed := Feeding.new(st)
+	feed.buy("berry")
+	feed.buy("blue")
+	SaveStore.new(path).write(st, 100.0)
+	put("damaged")
+	var store := SaveStore.new(path)
+	var back := store.recover(100.0)
+	eq([store.problem, back.level, back.hearts], ["restored_backup", 7, 915.0], "valid copy restores progress")
+	eq(FileAccess.get_file_as_string(store.preserved_path), "damaged", "broken file kept")
+	var pending := Feeding.new(back)
+	eq(pending.snacks.size(), 2, "purchases survive a restart")
+	pending.land(0)
+	pending.claim(0)
+	pending.advance(2.0)
+	eq(back.pending_snacks, ["blue"], "only a completed snack leaves the save")
+	eq(SaveStore.import_text(SaveStore.export_text(back), 100.0).state.pending_snacks, ["blue"], "backup codes carry snacks")
+	DirAccess.remove_absolute(path)
+	var restored := SaveStore.new(path).recover(100.0)
+	eq(restored.hearts, 915.0, "missing primary recovers from its spare")
+	put('{"version": 3}')
+	store = SaveStore.new(path)
+	store.recover(101.0)
+	ok(not store.can_save and store.problem == "unsupported_version", "newer saves take priority over backups")
+	for bad: Variant in [["unknown"], ["egg"], [false], "berry"]:
+		ok(GameState.from_dict({pending_snacks = bad}).has("error"), "rejects invalid pending snacks")

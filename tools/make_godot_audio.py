@@ -365,40 +365,15 @@ def rainfall():
     ogg("amb_rain", np.column_stack(stereo), -27, 5)
 
 
-def sing(seconds, keys, vowels):
-    """A small falsetto voice. `vowels` are formant centres in Hz, spread evenly over the note."""
-    t = timebase(seconds)
-    pitch = np.interp(t, np.linspace(0, t[-1], len(keys)), [hz(k) for k in keys])
-    pitch *= 1 + 0.009 * np.sin(TAU * 6.5 * t) * np.minimum(1, t / 0.12)
-    phase = TAU * np.cumsum(pitch) / RATE
-    formants = [np.interp(t, np.linspace(0, t[-1], len(vowels)), centres) for centres in zip(*vowels, strict=True)]
-    x = np.zeros_like(t)
-    for k in range(1, 15):
-        f = pitch * k
-        mouth = sum(
-            gain * np.exp(-0.5 * ((f - centre) / width) ** 2)
-            for centre, gain, width in zip(formants, (1, 0.62, 0.3), (190, 230, 320), strict=True)
-        )
-        x += (mouth + 0.02) / k**0.35 * np.sin(k * phase)
-    return x * envelope(t, 0.018, 0.07)
-
-
-def toasty():
-    """Toh-stee! The word is an old arcade joke; the voice is all ours."""
-    ee = (330, 2450, 3150)
-    breath, hiss = timebase(0.075), timebase(0.14)
+def tasty():
+    """A soft, two-syllable chirp with a little upward scoop."""
     effect(
-        "toasty",
-        0.99,
+        "tasty",
+        0.52,
         [
-            (0, 0.7, brush(0.05, 4400, 1500, 0.012)),
-            (0.012, 0.25, noise(breath, 3800, 1500) * envelope(breath, 0.006, 0.05)),
-            (0.07, 1, sing(0.32, [67, 71, 72, 71], [(560, 900, 2600), (520, 860, 2600), (380, 760, 2500)])),
-            (0.36, 0.15, noise(hiss, 6000, 1300) * envelope(hiss, 0.03, 0.03)),
-            (0.53, 0.26, brush(0.045, 4000, 1300, 0.01)),
-            (0.545, 1.05, sing(0.4, [77, 76, 74, 72], [ee, ee])),
+            (0, 0.8, glide(0.145, [65, 72, 71, 69], attack=0.016)),
+            (0.17, 1, glide(0.26, [70, 76, 77, 76, 74, 71], attack=0.021)),
         ],
-        -3,
     )
 
 
@@ -485,7 +460,7 @@ def main():
         score(night)
     # New sounds go last, so the ones above keep their random numbers.
     rainfall()
-    toasty()
+    tasty()
 
 
 if __name__ == "__main__":

@@ -9,18 +9,18 @@
 A cozy incremental pet game about feeding **Snek**, a small pastel snake who loves snacks.
 Pet Snek for hearts, buy snacks, watch Snek grow longer, and fill the terrarium with cozy things.
 
-![Snek with starry eyes, about to reach a snack in the garden, beside the snack shop](docs/images/feed.webp)
+![Snek with starry eyes, approaching a snack in the full-screen terrarium](docs/images/feed.webp)
 
 | | |
 | --- | --- |
-| ![Bubbles floating over the garden while Snek smiles](docs/images/bubbles.webp) | ![Moving a fern in the garden, next to the list of home pieces](docs/images/arrange.webp) |
+| ![Bubbles floating over the garden while Snek smiles](docs/images/bubbles.webp) | ![Moving a fern in the garden, with the basket open below](docs/images/arrange.webp) |
 | **Bubble time.** Every pop plays the next note of a tune. | **Make it yours.** Put every pond, fern and cottage where you like. |
 | ![A rain shower over Snek's garden](docs/images/rain.webp) | ![The garden at night, lit by lanterns and glowing mushrooms](docs/images/night.webp) |
 | **Listen to the rain.** Showers pass by now and then. | **Stay for the evening.** Lanterns and glowshrooms light up after dark. |
 
 Nothing bad ever happens to Snek. They can't get sick, starve or leave.
 
-**Version 2 is a Godot game** in [`godot/`](godot): the same Snek with drawn art, day and night, hats, critters and a
+**Version 2 is a Godot game** in [`godot/`](godot): the same Snek with drawn art, day and night, hats, critters, Firefly Trail and a
 journal, for browsers, desktops and phones. See [Snek Feed in Godot](docs/godot.md) to run, test and release it.
 The pictures above are from this version.
 

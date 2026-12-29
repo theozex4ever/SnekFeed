@@ -3,12 +3,12 @@
 importer="wav"
 type="AudioStreamWAV"
 uid="uid://bxycdtgn1kovl"
-path="res://.godot/imported/toasty.wav-523dd9893a91250264be0ff24f8934b4.sample"
+path="res://.godot/imported/tasty.wav-ea2a156ec58a63d5db19966790393169.sample"
 
 [deps]
 
-source_file="res://audio/toasty.wav"
-dest_files=["res://.godot/imported/toasty.wav-523dd9893a91250264be0ff24f8934b4.sample"]
+source_file="res://audio/tasty.wav"
+dest_files=["res://.godot/imported/tasty.wav-ea2a156ec58a63d5db19966790393169.sample"]
 
 [params]
 

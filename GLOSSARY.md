@@ -80,8 +80,11 @@ A reward for reaching a goal, such as snacks eaten or bubbles popped. It is neve
 **Gift skin**:
 A skin made for one particular person. It stays out of the wardrobe until opened with its **gift code**, and it survives a fresh start.
 
-**Toasty!**:
-A joke in which someone peeks out from behind the shop panel for a second.
+**Tasty!**:
+A quick peek from the edge of the garden with a two-part chirp and a “Tasty!” caption.
+
+**Firefly Trail**:
+Draw a glowing path for Snek. Reaching the last light lifts Mood. There is no time limit.
 
 **Bubble time**:
 A short game started with the bubble button. Bubbles drift up and every pop plays the next note of a tune. It cannot be lost, and the wand then needs a little while to refill.

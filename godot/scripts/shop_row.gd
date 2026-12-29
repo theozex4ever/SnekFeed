@@ -92,7 +92,7 @@ func _art() -> String:
 	return "decor/bowl" if row.key == "bowl" else "icons/" + row.key
 
 
-## `bulk` is 1, 10 or 0 for as many as possible. Only decor uses it.
+## `bulk` is 1, 10 or 0 for as many as possible.
 func refresh(st: GameState, feeding: Feeding, bulk: int) -> void:
 	var open: bool = st.level >= row.unlock
 	if int(open) != _open:
@@ -113,11 +113,17 @@ func refresh(st: GameState, feeding: Feeding, bulk: int) -> void:
 	var stop := ""  # replaces the price when buying is impossible, whatever the bank holds
 	match kind:
 		"snack":
-			cost = row.cost
-			if feeding.denial(row.key) == "full":
+			var available := feeding.available(row.key)
+			_count = maxi(1, available if bulk == 0 else mini(bulk, available))
+			cost = row.cost * _count
+			if feeding.denial(row.key) == "cap":
+				stop = "Busy!"
+			elif feeding.denial(row.key) == "full":
 				stop = "Full!"
 			var wished: bool = st.wish == row.key
 			_badge.text = "+%s growth" % Num.short(row.xp + (Data.snack(st.best_snack()).xp * Data.WISH_BONUS if wished else 0.0))
+			if _count > 1:
+				_badge.text += " each   ×%d" % _count
 			if wished:
 				_badge.text += "   %s's wish!" % st.name
 			_badge.add_theme_color_override("font_color", Data.PINK_DEEP.darkened(0.1) if wished else Data.MINT_DEEP)

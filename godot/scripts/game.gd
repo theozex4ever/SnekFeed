@@ -24,7 +24,7 @@ var _critter_t := randf_range(25.0, 50.0)
 var _wish_t := 20.0
 var _rain_t := randf_range(Data.RAIN_FIRST_MIN, Data.RAIN_FIRST_MAX)
 var _sneeze_t := 45.0
-var _toasty_rest := 0.0
+var _tasty_rest := 0.0
 var bubble_rest := 0.0  ## seconds until the bubble wand is full again
 var _skins_known: PackedStringArray = []
 var _save_t := AUTOSAVE_EVERY
@@ -84,12 +84,12 @@ func _adopt(st: GameState) -> bool:
 	garden.snek.set_hat(state.hat)
 	Sfx.retro = garden.snek.is_retro()
 	_skins_known = state.unlocked_skins()
-	garden.sync_foods(feeding, feeding.land)
 	return caught_up
 
 
 func _report_recovery() -> void:
 	var messages := {
+		"restored_backup": "Recovered your garden from its backup.",
 		"invalid_save": "Couldn't read your save. Kept a backup and started fresh.",
 		"unsupported_version": "This save is from a newer version. Playing without saving.",
 		"read_failed": "Couldn't open your save. Playing without saving.",
@@ -129,6 +129,7 @@ func _fit() -> void:
 	var safe := _safe_insets(px) * (view.x / px.x)
 	if Vector4(view.x, view.y, safe.x + safe.y * 7.0, safe.z + safe.w * 7.0) == _shape:
 		return
+	garden.trail.drawing = false
 	_shape = Vector4(view.x, view.y, safe.x + safe.y * 7.0, safe.z + safe.w * 7.0)
 	window.content_scale_size = Vector2i(view)
 	ui.build(view, safe, compact)
@@ -169,11 +170,16 @@ func _process(delta: float) -> void:
 	if ui.modal_open():
 		_let_go()
 	snek.toy = garden.bubbles.nearest(snek.face()) if garden.bubbles.running and not garden.bubbles.paused else Vector2.INF
+	snek.following = garden.trail.active and not ui.modal_open()
+	if snek.following:
+		snek.toy = garden.trail.target()
+		if snek.toy.is_finite() and snek.head().distance_to(snek.toy) <= 23.0:
+			_light_firefly(snek.toy)
 	snek.advance(dt, feeding, garden.food_positions(), state.tummy > Data.TUMMY_MAX * 0.85)
 	if garden.bubbles.running and not garden.bubbles.paused:
 		garden.bubbles.touch(snek.face(), snek.head_radius() * 0.8, true)
 	bubble_rest = maxf(0.0, bubble_rest - dt)
-	_toasty_rest = maxf(0.0, _toasty_rest - dt)
+	_tasty_rest = maxf(0.0, _tasty_rest - dt)
 	ui.show_bubbles(state.best_level >= Data.BUBBLE_UNLOCK, garden.bubbles, bubble_rest)
 	Sfx.night = garden.night()
 	Sfx.hush = 1.0 if garden.bubbles.running else 0.0
@@ -260,6 +266,7 @@ func _notification(what: int) -> void:
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			garden.trail.drawing = false
 			_stop_stroking()
 			_let_go()
 			garden.snek.pointer = Vector2.INF
@@ -273,6 +280,10 @@ func _notification(what: int) -> void:
 func _back() -> void:
 	if ui.modal_open():
 		ui.close_modal()
+	elif ui.sheet_open:
+		ui.close_sheet()
+	elif garden.trail.active or garden.bubbles.running:
+		_finish_play()
 	elif garden.arranger.active:
 		_arrange(false)
 	elif not OS.has_feature("web"):
@@ -298,6 +309,17 @@ func _save() -> void:
 func _input(event: InputEvent) -> void:
 	if ui.modal_open():
 		_let_go()
+		garden.trail.drawing = false
+	if garden.trail.drawing:
+		if event is InputEventMouseMotion:
+			garden.trail.extend(_trail_point(_to_garden(event.position)))
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			garden.trail.extend(_trail_point(_to_garden(event.position)))
+			garden.trail.drawing = false
+		else:
+			return
+		get_viewport().set_input_as_handled()
+		return
 	if garden.arranger.held == "":
 		return
 	if event is InputEventMouseMotion:
@@ -341,7 +363,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_B when debug: garden.summon_butterfly()
 			KEY_C when debug: garden.invite(Data.CRITTERS.pick_random().key)
 			KEY_R when debug: _rain()
-			KEY_T when debug: _toasty()
+			KEY_T when debug: _tasty()
 			KEY_N when debug: garden.time = fposmod(garden.time + 0.1, 1.0)
 
 
@@ -359,7 +381,9 @@ func _stop_stroking() -> void:
 
 
 func _press(p: Vector2) -> void:
-	if garden.bubbles.running and garden.bubbles.touch(p, _slack() + 4.0):
+	if garden.trail.active:
+		garden.trail.begin(_trail_point(p))
+	elif garden.bubbles.running and garden.bubbles.touch(p, _slack() + 4.0):
 		pass
 	elif garden.arranger.grab(p, _slack()):
 		Sfx.play("tap")
@@ -462,7 +486,7 @@ func _boop(p: Vector2) -> void:
 	_pet(p, "boop")
 	garden.snek.booped()
 	garden.fx.popup(garden.snek.face() - Vector2(0, garden.snek.head_radius() * 1.5), "boop!", Data.LILAC_DEEP, 26)
-	_maybe_toasty(Data.TOASTY_BOOP)
+	_maybe_tasty(Data.TASTY_BOOP)
 
 
 func _pet(p: Vector2, sound := "pet") -> void:
@@ -540,20 +564,20 @@ func _catch_butterfly() -> void:
 		"feast":
 			feeding.feast()
 			ui.toast("Butterfly feast! Free snacks rain down", Data.BUTTER)
-	_maybe_toasty(Data.TOASTY_BUTTERFLY)
+	_maybe_tasty(Data.TASTY_BUTTERFLY)
 	_check_badges()
 
 
 ## The old arcade joke: now and then someone leans in to approve.
-func _toasty() -> void:
-	_toasty_rest = Data.TOASTY_REST
-	Sfx.play("toasty")
-	ui.toasty()
+func _tasty() -> void:
+	_tasty_rest = Data.TASTY_REST
+	Sfx.play("tasty")
+	ui.tasty()
 
 
-func _maybe_toasty(chance: float) -> void:
-	if _toasty_rest <= 0.0 and randf() < chance:
-		_toasty()
+func _maybe_tasty(chance: float) -> void:
+	if _tasty_rest <= 0.0 and randf() < chance:
+		_tasty()
 
 
 func _open_gift() -> void:
@@ -590,13 +614,41 @@ func _greet() -> void:
 	_check_badges()
 
 
+func _trail_point(p: Vector2) -> Vector2:
+	var bounds := garden.snek.roam()
+	return p.clamp(bounds.position, bounds.end)
+
+
+func _light_firefly(at: Vector2) -> void:
+	var trail := garden.trail
+	trail.visited += 1
+	Sfx.play("pop", 0.9 + 0.04 * trail.visited)
+	garden.fx.sparkles(at, 6, Data.BUTTER, 30)
+	if trail.visited == trail.points.size():
+		garden.snek.adore()
+		garden.fx.hearts(at, 6)
+		var joy := minf(10.0, trail.visited * 1.5)
+		state.mood = minf(Data.MOOD_MAX, state.mood + joy)
+		ui.show_activity("trail", "Draw another trail")
+		Sfx.play("chime")
+
+
+func _finish_play() -> void:
+	garden.trail.stop()
+	if garden.bubbles.running:
+		garden.bubbles.stop()
+		_bubbles_done(garden.bubbles.count)
+	ui.show_activity("")
+
+
 func _bubble_time() -> bool:
-	if ui.modal_open() or garden.bubbles.running or bubble_rest > 0.0 or state.best_level < Data.BUBBLE_UNLOCK:
+	if garden.trail.active or garden.arranger.active or ui.modal_open() or garden.bubbles.running or bubble_rest > 0.0 or state.best_level < Data.BUBBLE_UNLOCK:
 		return false
 	bubble_rest = Data.BUBBLE_REST
 	state.wand_ready_at = Time.get_unix_time_from_system() + bubble_rest
 	_save()  # restarting must not refill the wand
 	garden.bubbles.start()
+	ui.show_activity("bubbles")
 	Sfx.play("blow")
 	ui.toast("Bubble time! Pop them to play a tune", Data.SKY, "icons/bubbles")
 	return true
@@ -612,7 +664,7 @@ func _bubble_popped(at: Vector2, golden: bool, combo: int, by_snek: bool) -> voi
 		garden.fx.popup(at, "+" + Num.short(value), Data.PINK_DEEP, 28)
 		garden.fx.ring(at, Data.BUTTER, 80)
 		Prefs.buzz(20)
-		_maybe_toasty(Data.TOASTY_GOLDEN)
+		_maybe_tasty(Data.TASTY_GOLDEN)
 	else:
 		Prefs.buzz(8)
 	if by_snek:
@@ -672,12 +724,22 @@ func _on_action(kind: String, key: String, count: int) -> void:
 			Sfx.muted = not Sfx.muted
 		"bubbles":
 			done = _bubble_time()
+		"trail":
+			done = not (garden.arranger.active or garden.bubbles.running or ui.modal_open())
+			if done:
+				_stop_stroking()
+				garden.trail.start()
+				ui.show_activity("trail", "Draw a glowing trail")
+		"finish":
+			_finish_play()
 		"backup":
-			state.saved_at = Time.get_unix_time_from_system()
 			ui.backup_text = SaveStore.export_text(state)
 		"snack":
 			var why := feeding.denial(key)
-			done = feeding.buy(key) >= 0
+			var quantity := mini(count, feeding.available(key))
+			done = quantity > 0
+			for i in quantity:
+				feeding.buy(key)
 			if done:
 				Sfx.play("buy")
 			elif why == "cap":
@@ -696,7 +758,7 @@ func _on_action(kind: String, key: String, count: int) -> void:
 				if state.plot() > before:
 					_grew()
 				if key == "rock" and had == 0:
-					_toasty()  # it is a warm rock, after all
+					_tasty()  # it is a warm rock, after all
 				_check_badges()
 		"care":
 			done = state.buy_care(key)
@@ -831,7 +893,10 @@ func _replace(st: GameState) -> void:
 	garden.remove_critter()
 	garden.remove_gift()
 	garden.bubbles.stop()
+	garden.trail.stop()
+	ui.show_activity("")
 	_adopt(st)
+	garden.clear_foods()
 	garden.sync_home(st, true)
 	garden.snek.reset(st.level)
 	ui.rebuild_list()

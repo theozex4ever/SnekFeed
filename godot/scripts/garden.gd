@@ -29,6 +29,7 @@ var butterfly: Butterfly
 var critter: Critter
 var gift: Node2D
 var bubbles := Bubbles.new()
+var trail := FireflyTrail.new()
 var weather := Weather.new()
 var arranger := Arranger.new(self)
 var plot := Plot.new()
@@ -80,11 +81,12 @@ func _init() -> void:
 	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sway.shader = preload("res://shaders/sway.gdshader")
 	_items.y_sort_enabled = true
-	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, weather, bubbles, fx, arranger]:
+	for node: Node in [_tint, _ground, _scatter, _flat, _items, _food_layer, snek, _air, weather, bubbles, trail, fx, arranger]:
 		add_child(node)
 	_air.z_index = 2
 	weather.z_index = 2
 	bubbles.z_index = 3
+	trail.z_index = 3
 	fx.z_index = 3
 	var bright := CanvasItemMaterial.new()  # numbers and hearts stay readable at night
 	bright.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
@@ -170,7 +172,9 @@ func _frame(reshaped := false) -> void:
 	bubbles.zoom = zoom
 	fx.zoom = zoom
 	weather.cover(area, _ground.get_rect())
+	var before := snek.roam()
 	snek.set_area(area.grow(-10), reshaped)
+	trail.resize(before, snek.roam())
 	_fireflies.emission_rect_extents = area.size * 0.5
 	_petals.position = area.size * -0.1
 	_petals.emission_rect_extents = area.size * Vector2(0.45, 0.4)
@@ -465,6 +469,13 @@ func sync_foods(feeding: Feeding, on_land: Callable) -> void:
 		if not feeding.snacks.has(id):
 			foods[id].queue_free()
 			foods.erase(id)
+
+
+## A new Feeding instance reuses ids, so no old sprite can survive a save import.
+func clear_foods() -> void:
+	for food: Food in foods.values():
+		food.queue_free()
+	foods.clear()
 
 
 func food_positions() -> Dictionary:

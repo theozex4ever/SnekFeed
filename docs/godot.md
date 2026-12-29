@@ -18,7 +18,7 @@ godot --headless --path godot --export-release Web build/web/index.html
 python -m http.server -d godot/build/web                    # then open http://localhost:8000
 ```
 
-Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward, `R` rain, `T` toasty.
+Cheat keys: `H` hearts, `L` level up, `B` butterfly, `C` critter, `N` move the clock forward, `R` rain, `T` tasty.
 The other presets are `Linux`, `Windows`, `Android` and `Android Play`.
 
 A few "leaked at exit" lines after the tests are the music player being released on Godot's audio thread.
@@ -40,6 +40,7 @@ godot/
   scripts/snek.gd        movement, moods and the body
   scripts/snek_face.gd   head, expressions and hats, for soft and pixel skins
   scripts/bubbles.gd     bubble time
+  scripts/firefly_trail.gd   drawing and lighting fireflies
   scripts/game_ui.gd     HUD, shop, dialogs
   art/                   SVG sources, edited directly except heads, face, tails and hats (see below)
   tests/                 rules, saves and whole-game tests
@@ -60,7 +61,7 @@ godot/
 - **Places.** Until a player moves something, pieces spread out evenly by themselves. From the first move on, the
   save keeps every piece as an offset from the middle of the garden, so growth only adds land around them.
 
-## Tuning the terrarium, the rain and Toasty
+## Tuning the terrarium, the rain and Tasty
 
 All of it is in `data.gd`.
 
@@ -68,12 +69,31 @@ All of it is in `data.gd`.
   A bigger garden zooms the camera out, so areas far above 1.8 make Snek hard to see on a phone.
 - **Rain:** the `RAIN_` constants set the first shower, the gaps, how long it lasts and how much likelier
   rain-loving critters (`rain = true`) are. Rain changes no income.
-- **Toasty!:** the first Warm Rock of a run always triggers it. The `TOASTY_` constants set the chance on boops,
+- **Tasty!:** the first Warm Rock of a run always triggers it. The `TASTY_` constants set the chance on boops,
   golden bubbles and butterflies, and the rest between two of them.
 
-To put a face in the Toasty! joke, save a square PNG with a transparent background as `godot/art/toasty.png` and run
-the import. Snek comes back when the file is gone. For another voice, replace `godot/audio/toasty.wav` and take the
-`toasty()` call out of `tools/make_godot_audio.py`, or the next run of that tool overwrites it.
+The Tasty! pop-up pairs a short chirp with the word on screen. To replace Snek's face, save a square transparent
+PNG at the original path `godot/art/toasty.png` and run the import. Edit `tasty()` in `tools/make_godot_audio.py`
+to change the chirp.
+
+## Playing in the garden
+
+Tap the level or hearts for growth, Tummy, Mood and income. The gear opens the journal, mute and settings.
+Open Snacks, Home, Play or Snek from the dock. Tap outside, press Back or swipe the title down
+(right in landscape) to dismiss a sheet. The camera stays put. Snek holds Care, Wardrobe and Shed.
+
+- Snacks offers one, five or Max. The price covers what fits in the tummy, on the ground and in your budget.
+- In Home, choose Arrange. Drop a piece on the basket to store it or tap the basket to bring pieces back.
+- Play opens Bubble time and Firefly Trail. Draw a path and lift your finger. Snek lights each firefly in
+  order for a mood boost. Draw again or tap Done. The bubble wand also starts Bubble time directly.
+
+## Save recovery in Godot
+
+Each successful checkpoint also attempts an atomic spare copy at `user://save.json.backup`.
+When the main file is missing or malformed, the game can restore this copy. It preserves malformed files
+first and protects newer versions. Version 2 saves and backup codes now carry paid snacks awaiting credit.
+They drop again on load, including a partly eaten snack, with no extra charge. Older saves default to an
+empty queue. Free butterfly feasts are session-only.
 
 ## Regenerating files
 

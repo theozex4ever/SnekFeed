@@ -339,7 +339,7 @@ func test_bubble_time_is_fair_and_patient() -> void:
 
 func test_wardrobe_labels_fit_every_screen() -> void:
 	await boot(func(st: GameState) -> void: st.sheds = 9)
-	game.ui.tab = "shed"
+	game.ui._pick_tab("shed")
 	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1200, 540), Vector2i(540, 1170), Vector2i(1024, 768)]:
 		tree.root.size = size
 		game._fit()
@@ -587,35 +587,92 @@ func test_a_gift_code_dresses_snek_and_outlives_a_reset() -> void:
 	await close()
 
 
-func test_toasty() -> void:
+func test_tasty() -> void:
 	await boot(func(st: GameState) -> void:
 		st.level = 6
 		st.hearts = 1e6)
 	var ui: GameUI = game.ui
 	ui.action.emit("decor", "pebble", 1)
-	eq(ui._toasty, null, "a pebble is no joke")
+	eq(ui._tasty, null, "a pebble is no joke")
 	ui.action.emit("decor", "rock", 1)
-	ok(ui._toasty != null, "the first warm rock is")
-	var peek: Control = ui._toasty
+	ok(ui._tasty != null, "the first warm rock is")
+	var peek: Control = ui._tasty
 	ok(peek.get_index() < ui._panel.get_index(), "peeking out from behind the shop panel")
 	ui.action.emit("decor", "rock", 1)
-	eq(ui._toasty, peek, "but only the first")
-	game._maybe_toasty(1.0)
-	eq(ui._toasty, peek, "and not twice in a row")
+	eq(ui._tasty, peek, "but only the first")
+	game._maybe_tasty(1.0)
+	eq(ui._tasty, peek, "and not twice in a row")
 	await tree.create_timer(1.6).timeout
-	eq(ui._toasty, null, "gone in a blink")
-	play(Data.TOASTY_REST + 1.0)
-	game._maybe_toasty(0.0)
-	eq(ui._toasty, null, "never without a chance")
-	game._maybe_toasty(1.0)
-	ok(ui._toasty != null, "later it may come back")
+	eq(ui._tasty, null, "gone in a blink")
+	play(Data.TASTY_REST + 1.0)
+	game._maybe_tasty(0.0)
+	eq(ui._tasty, null, "never without a chance")
+	game._maybe_tasty(1.0)
+	ok(ui._tasty != null, "later it may come back")
 	game._shape = Vector4.ZERO
 	game._fit()
-	eq(ui._toasty, null, "turning the phone sweeps it away")
+	eq(ui._tasty, null, "turning the phone sweeps it away")
 	Prefs.calm = true
-	ui.toasty()
-	var at: Vector2 = ui._toasty.position
+	ui.tasty()
+	var at: Vector2 = ui._tasty.position
 	await tree.create_timer(0.3).timeout
-	eq([ui._toasty.position, ui._toasty.modulate.a > 0.9], [at, true], "reduced motion fades instead of sliding")
+	eq([ui._tasty.position, ui._tasty.modulate.a > 0.9], [at, true], "reduced motion fades instead of sliding")
 	Prefs.calm = false
+	await close()
+
+
+func test_garden_dock_and_snack_batches() -> void:
+	await boot(func(st: GameState) -> void:
+		st.hearts = 55.0
+		st.tummy = 70.0)
+	var ui: GameUI = game.ui
+	var area: Rect2 = game.garden.area
+	ok(ui._dock.visible and not ui._panel.visible, "garden starts open")
+	ui._pick_tab("snack")
+	ok(ui._panel.visible and not ui._dock.visible, "one sheet replaces the dock")
+	ui._bulk_line.get_child(3).pressed.emit()
+	eq(row("berry").count(), 3, "max accounts for tummy reservations")
+	row("berry").pressed.emit()
+	eq([game.feeding.snacks.size(), game.state.hearts], [3, 25.0], "only the displayed amount is charged")
+	game._back()
+	ok(ui._dock.visible and not ui.sheet_open, "back returns to the garden")
+	for key: String in ["menu", "care", "stats", "play", "shed", "decor"]:
+		ui._pick_tab(key)
+		await tree.create_timer(0.23).timeout
+		eq(game.garden.area, area, "opening %s keeps the garden still" % key)
+		ok(Rect2(Vector2.ZERO, ui._view).encloses(ui._panel.get_rect()), "%s fits" % key)
+		ui.close_sheet()
+	await close()
+
+
+func test_draw_and_follow_fireflies() -> void:
+	await boot(func(st: GameState) -> void: st.level = 6)
+	var trail: FireflyTrail = game.garden.trail
+	game.ui._pick_tab("play")
+	game.ui._list.get_child(1).pressed.emit()
+	ok(trail.active and not game.ui._dock.visible, "trail has the garden to itself")
+	ok(not game._bubble_time(), "the two games cannot overlap")
+	drag(on_screen(Vector2(-130, -80)), on_screen(Vector2(130, 80)))
+	ok(trail.points.size() > 4 and not trail.drawing, "the stroke plants lights")
+	var before: float = game.state.mood
+	play(12.0)
+	eq(trail.visited, trail.points.size(), "Snek visits every light")
+	ok(game.state.mood > before, "playing together lifts mood")
+	drag(on_screen(Vector2.ZERO), Vector2(-4000, -4000))
+	play(12.0)
+	eq(trail.visited, trail.points.size(), "lights at the edge are reachable")
+	game._back()
+	ok(not trail.active and trail.points.is_empty() and game.ui._dock.visible, "back clears the trail")
+	await close()
+
+
+func test_snacks_start_at_game_size_before_the_first_frame() -> void:
+	await boot(func(st: GameState) -> void: st.hearts = 100.0)
+	game.ui._pick_tab("snack")
+	row("berry").pressed.emit()
+	game.garden.sync_foods(game.feeding, game._landed)
+	var food: Food = game.garden.foods.values()[0]
+	ok(is_equal_approx(food._sprite.scale.x * food._sprite.texture.get_width(), Food.SIZE), "first draw uses the snack size")
+	near(food._sprite.position.y, -food._drop, "first draw starts in the air")
+	ok(food._shadow.scale.x < 1.0, "the shadow is already scaled")
 	await close()

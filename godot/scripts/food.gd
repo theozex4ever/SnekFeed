@@ -24,6 +24,7 @@ func setup(key: String, at: Vector2, height: float) -> void:
 	_sprite.texture = load("res://art/snacks/%s.svg" % key)
 	add_child(_shadow)
 	add_child(_sprite)
+	_pose()  # a new snack can draw before its first physics update
 
 
 func _process(delta: float) -> void:
@@ -40,6 +41,10 @@ func _process(delta: float) -> void:
 			else:
 				_down = true
 				landed.emit()
+	_pose()
+
+
+func _pose() -> void:
 	var near := clampf(1.0 - _drop / 260.0, 0.3, 1.0)
 	var size := SIZE * (1.0 - 0.8 * bite)
 	var bob := sin(_t * 3.0) * 1.5 if _down and not Prefs.calm else 0.0
