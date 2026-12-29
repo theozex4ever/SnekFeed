@@ -9,7 +9,7 @@ const ASLEEP_AFTER := 5.0  ## a longer gap between frames means the app was in t
 const FINGER_SLACK := 14.0
 
 @export var force_phone := false  ## for screenshots: lay out as a phone whatever the screen
-var save_path := "user://pet-experiment.json"
+var save_path := SaveStore.PATH
 
 var state: GameState
 var feeding: Feeding
@@ -18,7 +18,7 @@ var garden := Garden.new()
 var ui := GameUI.new()
 var care := PetCare.new()
 var debug := false
-var legacy_saves: Array[String] = []
+var legacy_saves := SaveStore.legacy_paths()
 
 var _butterfly_t := randf_range(Data.BUTTERFLY_MIN_GAP * 0.5, Data.BUTTERFLY_MAX_GAP * 0.6)
 var _critter_t := randf_range(25.0, 50.0)

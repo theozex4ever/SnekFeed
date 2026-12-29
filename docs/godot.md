@@ -102,14 +102,11 @@ down (right in landscape) to return to the garden. The camera stays put.
 - Care shows mood, cleanliness, the bath and upgrades. Tidy up appears when there’s a mess.
 - Style opens the wardrobe with separate Skins, Hats and Shed tabs. Tap a worn hat to remove it.
 
-## Virtual pet experiment
+## Caring for Snek
 
 ![The same terrarium at home, in Bubble time, on the Firefly Trail and at bath time](images/virtual-pet.webp)
 
-The experiment starts a separate garden in `user://pet-experiment.json`. It leaves `user://save.json`
-untouched and skips automatic imports from the Python game. Import a backup code in Settings to try
-a copy of an existing garden. The pink bar beside the portrait
-shows Mood. Tap the portrait for the exact heart multiplier.
+The pink bar beside the portrait shows Mood. Tap the portrait for the exact heart multiplier.
 
 - Each meal adds 12 dirt. After three meals, tap the little sparkly poo for 12 Mood. Only one can wait
   at a time. No mess accumulates while you are away.
@@ -121,12 +118,16 @@ shows Mood. Tap the portrait for the exact heart multiplier.
 
 ## Save recovery in Godot
 
-Each successful checkpoint also attempts an atomic spare copy next to the active save.
-The experiment uses `user://pet-experiment.json.backup`. The regular game uses `user://save.json.backup`.
-When the main file is missing or malformed, the game can restore this copy. It preserves malformed files
-first and protects newer versions. Version 2 saves and backup codes now carry paid snacks awaiting credit.
-They drop again on load, including a partly eaten snack, with no extra charge. Older saves default to an
-empty queue. Free butterfly feasts are session-only.
+The game continues from `user://save.json`. Each successful checkpoint also attempts an atomic
+spare copy at `user://save.json.backup`, which can restore a missing or malformed main file.
+Recovery preserves malformed files first and protects saves from newer versions.
+If both are absent, the game tries the experimental save (`user://pet-experiment.json` and its spare),
+then the older Python save. It copies usable progress into `save.json` and leaves the source files
+intact. Use a backup code in Settings to move a garden between devices or browser sites.
+
+Version 2 saves and backup codes carry paid snacks awaiting meal credit. They drop again on load,
+including a partly eaten snack, with no extra charge. Older saves default to an empty queue.
+Free butterfly feasts are session-only.
 
 ## Regenerating files
 
