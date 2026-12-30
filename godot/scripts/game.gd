@@ -55,6 +55,7 @@ func _ready() -> void:
 	garden.snek.expressed.connect(_expressed)
 	garden.fx.font = Look.bold if Look.bold else _load_font()
 	ui.action.connect(_on_action)
+	garden.visitor_changed.connect(func(present: bool) -> void: ui.visitor_present = present)
 	ui.import_requested.connect(_import)
 	ui.reset_requested.connect(_reset)
 	garden.bubbles.popped.connect(_bubble_popped)
@@ -260,11 +261,11 @@ func _visitors(dt: float) -> void:
 		_butterfly_t = randf_range(Data.BUTTERFLY_MIN_GAP, Data.BUTTERFLY_MAX_GAP)
 		garden.summon_butterfly()
 	_critter_t -= dt
-	if _critter_t <= 0.0:
+	if _critter_t <= 0.0 and not garden.critter:
 		_critter_t = randf_range(Data.CRITTER_MIN_GAP, Data.CRITTER_MAX_GAP)
 		var visitor := state.pick_critter(garden.night() > 0.5, randf(), garden.weather.raining)
 		if visitor != "":
-			garden.invite(visitor)
+			_visit(visitor)
 
 
 ## Only borrow quiet moments. A pending order counts even before it lands.
@@ -560,7 +561,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_H when debug: state.earn(maxf(1000.0, state.hearts * 9.0))
 			KEY_L when debug: _level_up(state.gain_xp(Data.xp_needed(state.level) - state.xp))
 			KEY_B when debug: garden.summon_butterfly()
-			KEY_C when debug: garden.invite(Data.CRITTERS.pick_random().key)
+			KEY_C when debug: _visit(Data.CRITTERS.pick_random().key)
 			KEY_R when debug: _rain()
 			KEY_T when debug: _tasty()
 			KEY_N when debug: garden.time = fposmod(garden.time + 0.1, 1.0)
@@ -834,20 +835,41 @@ func _open_gift() -> void:
 	_save()
 
 
+func _visit(key: String, invited := false) -> void:
+	if garden.critter:
+		return
+	garden.invite(key, state.critters[key], invited)
+	if state.is_friend(key):
+		var row := Data.find(Data.CRITTERS, key)
+		ui.toast("%s came to see %s!" % [row.friend_name, state.name], Data.MINT, "critters/" + key)
+
+
 func _greet() -> void:
 	var c := garden.critter
-	var first: bool = state.critters[c.key] == 0
+	if not c or c.greeted:
+		return
+	if c.invited:
+		state.invite_day = maxi(state.invite_day, GameState.today())
 	state.remember("curious")
 	var gift := state.greet_critter(c.key)
-	c.greet()
+	c.greet(state.critters[c.key])
 	garden.fx.hearts(c.position - Vector2(0, 40), 6)
 	garden.fx.popup(c.position - Vector2(0, 60), "+" + Num.short(gift), Data.PINK_DEEP, 26)
 	Sfx.play("greet")
 	Prefs.buzz(20)
 	var row := Data.find(Data.CRITTERS, c.key)
-	if first:
-		ui.toast("%s joined your journal!" % row.name, Data.MINT, "critters/" + c.key)
+	if state.hat == "pal_" + c.key:
+		var keepsake := Data.find(Data.HATS, state.hat)
+		ui.toast("%s spotted the %s!" % [row.friend_name, keepsake.name], Data.PINK, "critters/" + c.key)
+		garden.snek.adore()
+		if not Prefs.calm:
+			garden.fx.hearts(garden.snek.face(), 5)
+	match c.greetings:
+		1: ui.toast("Meet %s the %s!" % [row.friend_name, row.name], Data.MINT, "critters/" + c.key)
+		Data.FRIEND_AT: ui.toast("Friends! Invite %s from the Journal." % row.friend_name, Data.MINT, "critters/" + c.key)
+		Data.BEST_FRIEND_AT: ui.toast("%s and %s are best friends!" % [row.friend_name, state.name], Data.PINK, "critters/" + c.key)
 	_check_badges()
+	_save()
 
 
 func _trail_point(p: Vector2) -> Vector2:
@@ -976,6 +998,11 @@ func _on_action(kind: String, key: String, count: int) -> void:
 	if kind != "mute":
 		_let_go()  # a button pressed with the keyboard may be about to change the home
 	match kind:
+		"invite":
+			done = not garden.critter and not garden.scenery.visible and not garden.arranger.active and state.can_invite(key, GameState.today())
+			if done:
+				ui.close_modal()
+				_visit(key, true)
 		"mute":
 			Sfx.muted = not Sfx.muted
 		"bubbles":

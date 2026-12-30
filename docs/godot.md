@@ -140,6 +140,25 @@ Even a new Snek can surprise you. These moments happen during quiet garden time.
 snack order or activity interrupts them. Only a snack bubble **with a heart** is a wish
 that grants extra growth.
 
+## Visitor friendships
+
+Tap a visitor to learn their name and greet them once per visit. Open **Menu → Journal →
+Critters** to see who you’ve met, how close you are, and which decorations attract the
+others. Each of the eight visitors remembers their own greetings, including those from
+older saves. Friendships survive shedding and never fade while you’re away.
+
+- **3 greetings** make a friend. They come over to Snek and stay longer after a greeting.
+  Give them a quiet moment together to see their routine. Bramble naps with Snek,
+  Pip splashes and Clover sends pink petals flying.
+- **6 greetings** make a best friend. They give Snek a keepsake to wear under **Style →
+  Hats**. Try wearing it when you greet them again.
+
+Once a day, choose **Invite** on a friend’s card to bring them over, even after shedding
+or during daylight for Lumi. Wait for any current visitor to leave first. The invitation
+is shared across all friends and counts when you greet your guest. If you miss them,
+you can try again. It refreshes at local midnight. Regular visits still follow the usual
+decoration and time-of-day rules and don’t use the invitation.
+
 ## Garden stories
 
 Open **Menu → Journal → Stories** for eight little memories told in Snek’s own words.

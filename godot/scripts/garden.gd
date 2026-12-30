@@ -6,6 +6,8 @@ extends Node2D
 ## in portrait and a wide monitor hold the same amount of home. Its origin is its middle, and it
 ## grows by zooming out: nothing already there has to move. Plot decides where pieces stand.
 
+signal visitor_changed(present: bool)
+
 const DAY_SECONDS := 480.0
 const GROW_SECONDS := 1.8
 const LOW := ["pebble", "rock", "fern", "mush"]  # Snek always slides over these
@@ -504,30 +506,72 @@ func remove_butterfly() -> void:
 		butterfly = null
 
 
-func invite(key: String) -> void:
+func invite(key: String, greetings := 0, invited := false) -> void:
 	if critter:
 		return
 	var needs: String = Data.find(Data.CRITTERS, key).needs
 	var goal := _at(0.5, 0.8)
 	var favorites := shown(needs)
-	if not favorites.is_empty():
+	if greetings >= Data.FRIEND_AT:
+		# Arrive beside Snek on the side with more room, leaving both faces tappable.
+		var side := -1.0 if snek.head().x > area.get_center().x else 1.0
+		goal = snek.head() + Vector2(side * (snek.head_radius() + 54), 20)
+	elif not favorites.is_empty():
 		goal = favorites.pick_random().position + Vector2([-1, 1].pick_random() * 46.0, 22.0)
 	goal = goal.clamp(area.position + Vector2(50, 90), area.end - Vector2(50, 24))
 	critter = Critter.new()
 	critter.visible = not scenery.visible
+	critter.greetings = greetings
+	critter.invited = invited
 	critter.setup(key, area, goal)
 	critter.left.connect(remove_critter)
-	critter.answered.connect(func(at: Vector2) -> void:
-		Sfx.play("pop", 1.3)
-		if not Prefs.calm:
-			fx.hum(at))
+	critter.answered.connect(_friend_reply)
 	_items.add_child(critter)
+	visitor_changed.emit(true)
+
+
+func _friend_reply(at: Vector2) -> void:
+	Sfx.play("pop", 1.3)
+	if not Prefs.calm:
+		fx.hum(at)
+	if critter.greetings < Data.FRIEND_AT or snek.whim != "duet":
+		return
+	var face := snek.face()
+	var above := face - Vector2(0, snek.head_radius())
+	if critter.key == "hedgehog":
+		snek.start_whim("sleepyhead")
+	elif critter.key in ["frog", "bunny"]:
+		snek.celebrate()
+	elif critter.greetings >= Data.BEST_FRIEND_AT:
+		snek.adore()
+	if Prefs.calm:
+		return
+	match critter.key:
+		"ladybug": fx.petals(at.lerp(above, 0.5), true)
+		"snail":
+			for i in 7:
+				fx.sparkles(critter.position.lerp(face, i / 6.0), 2, Data.WHITE, 8)
+		"hedgehog": fx.zzz(at)
+		"frog":
+			fx.ring(critter.position, Data.SKY, 56)
+			fx.ring(face, Data.SKY, 40)
+		"duck":
+			for i in 8:
+				fx.trail("bubble", at.lerp(above, i / 7.0))
+		"bunny": fx.petals(above.lerp(at, 0.5), false)
+		"moth":
+			fx.sparkles(at, 10, Data.BUTTER, 26)
+			fx.sparkles(above, 10, Data.LILAC, 26)
+		"bird":
+			fx.hum(above)
+			fx.hum(at + Vector2(20, -12))
 
 
 func remove_critter() -> void:
 	if critter:
 		critter.queue_free()
 		critter = null
+		visitor_changed.emit(false)
 
 
 ## Never behind the furniture, wherever the player puts it.

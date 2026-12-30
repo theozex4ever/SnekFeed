@@ -26,6 +26,7 @@ const CONFIRM_SECONDS := 3.0
 const ACCENTS := {snack = Color("ffc4b9"), decor = Color("b3e6bb"), play = Color("ffda85"), care = Color("a6e4eb"), shed = Color("dbbff5")}
 const TASTY_FACE := "res://art/toasty.png"  ## put a picture here to replace Snek in the Tasty! joke
 
+var visitor_present := false
 var tab := "snack"
 var bulk := 1
 var portrait := false
@@ -605,6 +606,8 @@ func _paint_bulk() -> void:
 
 
 func refresh_daily() -> void:
+	if _modal_kind == "journal" and _journal_tab == "critters":
+		open_journal("critters")
 	if sheet_open and tab in ["stats", "menu", "daily"]:
 		rebuild_list()
 
@@ -1513,6 +1516,13 @@ func _fill_journal(body: VBoxContainer) -> void:
 	if _journal_tab == "stories":
 		var known := Data.STORIES.size() - _st.stories.values().count(0)
 		body.add_child(Look.wrapped("Garden stories   %d / %d" % [known, Data.STORIES.size()], "body"))
+	elif _journal_tab == "critters":
+		var hint := "Tap visitors to make friends. Invite one friend a day."
+		if _st.invite_day >= GameState.today():
+			hint = "Today’s friend came by. Invite again tomorrow."
+		elif visitor_present:
+			hint = "You have company! Invite a friend after they leave."
+		body.add_child(Look.wrapped(hint, "small"))
 	else:
 		body.add_child(Look.wrapped("Collection bonus   +%d%% hearts" % roundi(bonus), "body"))
 	var scroll := ScrollContainer.new()
@@ -1546,13 +1556,11 @@ func _fill_journal(body: VBoxContainer) -> void:
 					entry.add_child(Look.icon("icons/star" if i < stars else "icons/star_off", 24))
 				list.add_child(entry.get_parent())
 		"critters":
-			for c in Data.CRITTERS:
-				var met: int = _st.critters[c.key]
-				var likes := "Likes %s x%d" % [Data.find(Data.DECOR, c.needs).name, c.count]
-				var entry := _entry("critters/" + c.key, c.name if met > 0 else "???", c.blurb.replace("Snek", _st.name) if met > 0 else likes + (", after dark" if c.night else ""), met > 0)
-				if met > 0:
-					entry.add_child(Look.label("x%d" % met, "title", Look.plum, true))
-				list.add_child(entry.get_parent())
+			var day := GameState.today()
+			for known in [true, false]:
+				for c in Data.CRITTERS:
+					if (_st.critters[c.key] > 0) == known:
+						_friend_entry(list, c, day)
 		"badges":
 			for a in Data.ACHIEVEMENTS:
 				var done: bool = _st.achievements[a.key] > 0
@@ -1560,6 +1568,50 @@ func _fill_journal(body: VBoxContainer) -> void:
 				var progress := "Done" if done else "%s / %s" % [Num.short(minf(_st.stat(a.stat), a.goal)), Num.short(a.goal)]
 				entry.add_child(Look.label(progress, "small", Look.green if done else Look.soft, true))
 				list.add_child(entry.get_parent())
+
+
+func _friend_entry(list: VBoxContainer, c: Dictionary, day: int) -> void:
+	var n: int = _st.critters[c.key]
+	var art: String = "critters/" + c.key
+	if n == 0:
+		var likes := "Likes %s ×%d" % [Data.find(Data.DECOR, c.needs).name, c.count]
+		list.add_child(_entry(art, "???", likes + (", after dark" if c.night else ""), false).get_parent())
+		return
+	var friend := _st.is_friend(c.key)
+	var best := n >= Data.BEST_FRIEND_AT
+	var card := Look.card(Look.paper, 24, 16, 0)
+	list.add_child(card)
+	var column := Look.vbox(9)
+	card.add_child(column)
+	var line := Look.hbox(12)
+	column.add_child(line)
+	line.add_child(Look.icon(art, 68))
+	var words := Look.vbox(2)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(words)
+	words.add_child(Look.label(c.friend_name, "title", Look.ink, true))
+	var rank := "Best friend" if best else "Friend" if friend else "Neighbor"
+	words.add_child(Look.wrapped("%s  ·  %s" % [c.name, rank], "small", Look.plum))
+	if not visitor_present and _st.can_invite(c.key, day):
+		var invite := Look.button("Invite", Look.tint(Data.MINT), func() -> void: action.emit("invite", c.key, 1))
+		invite.accessibility_name = "Invite " + c.friend_name
+		invite.custom_minimum_size.x = 110
+		invite.mouse_filter = Control.MOUSE_FILTER_PASS
+		line.add_child(invite)
+	column.add_child(Look.wrapped(c.routine if friend else c.blurb.replace("Snek", _st.name)))
+	var progress := Look.hbox(8)
+	column.add_child(progress)
+	progress.add_child(Look.icon("icons/heart", 25))
+	if best:
+		var gift := Data.find(Data.HATS, "pal_" + c.key)
+		progress.add_child(Look.wrapped("%d greetings  ·  %s in Style" % [n, gift.name], "small", Look.green))
+	else:
+		var goal := Data.BEST_FRIEND_AT if friend else Data.FRIEND_AT
+		var bar := Look.bar(Data.PINK, 12)
+		bar.value = float(n) / goal
+		progress.add_child(bar)
+		var next := "Best friend" if friend else "Friend"
+		progress.add_child(Look.label("%d/%d  ·  %s" % [n, goal, next], "small", Look.ink, true))
 
 
 func _entry(art: String, name_text: String, note: String, known: bool, preview: Control = null) -> HBoxContainer:

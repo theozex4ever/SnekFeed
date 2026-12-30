@@ -1121,9 +1121,88 @@ def hats() -> None:
     a.save("hats/clover")
 
 
+def friendship_hats() -> None:
+    """One wearable keepsake from each garden visitor."""
+    a = Art()
+    a.add('<g transform="translate(-26 -48) rotate(-19)">')
+    for side in (-1, 1):
+        a.add(f'<g transform="scale({side} 1)">')
+        a.path("M0 0 Q26 -28 30 -12 Q37 19 21 15 Q6 9 0 0Z", "#fa6371", "#a33551")
+        for x, y in [(12, -3), (23, -9), (24, 6)]:
+            a.spot(x, y, 3.2, 3.2, INK)
+        a.add("</g>")
+    a.oval(0, 0, 8, 9, "#ffda78")
+    a.add("</g>")
+    a.save("hats/pal_ladybug", mid=(100, 146))
+
+    a = Art()
+    a.oval(0, -59, 30, 26, "#ffbc8b", "#b65e60")
+    a.stroke(
+        "M-23 -46 C-51 -98 42 -100 24 -51 C16 -31 -18 -35 -16 -56 C-14 -77 14 -74 11 -58 Q8 -49 0 -54", "#b65e60", 4
+    )
+    a.stroke("M-20 -71 Q-14 -79 -4 -79", "#fff6d4", 5)
+    a.path(star(27, -46, 11, 0.52), "#f9dd70")
+    a.save("hats/pal_snail", mid=(100, 144))
+
+    a = Art()
+    a.path("M-30 -46 Q-32 -82 0 -81 Q32 -82 30 -46 Q0 -35 -30 -46Z", "#ea9952")
+    a.stroke("M0 -79 Q-4 -90 7 -96", "#774239", 7)
+    a.path("M3 -85 Q18 -104 36 -90 Q23 -72 3 -85Z", "#93d785")
+    a.path("M-38 -62 C-35 -96 35 -96 38 -62 Q0 -71 -38 -62Z", "#a96543", "#804033")
+    for x in (-20, -6, 8, 22):
+        a.stroke(f"M{x - 3} -74 l4 3 4 -5", "#744432", 2.6)
+    a.save("hats/pal_hedgehog", mid=(100, 149))
+
+    a = Art()
+    a.path("M-46 -50 C-47 -71 47 -71 46 -50 Q46 -43 34 -42 L7 -50 L22 -39 Q-46 -30 -46 -50Z", "#78d890", "#388765")
+    for angle in (-55, 55, 0):
+        a.add(f'<g transform="translate(-8 -52) rotate({angle})">')
+        a.path("M0 0 Q-23 -10 0 -34 Q23 -10 0 0Z", "#ffacd1", "#ca5989")
+        a.add("</g>")
+    a.oval(-8, -54, 9, 6, "#ffd55e")
+    a.save("hats/pal_frog", mid=(100, 145))
+
+    a = Art()
+    a.path("M-31 -52 Q-58 -88 0 -86 Q58 -88 31 -52Z", "#f5fcff", "#6582ac")
+    a.path("M-35 -61 Q0 -69 35 -61 L31 -44 Q0 -50 -31 -44Z", "#529de3", "#345681")
+    a.stroke("M-30 -55 Q0 -61 30 -55", "#ffffff", 2.5)
+    a.path(star(0, -58, 11), "#ffdc6e")
+    a.oval(0, -88, 10, 7, "#ff7077")
+    a.save("hats/pal_duck", mid=(100, 151))
+
+    a = Art()
+    for side in (-1, 1):
+        a.add(f'<g transform="scale({side} 1)">')
+        a.path("M5 -46 C-2 -122 60 -124 27 -44Z", "#fff3e7", "#af7781")
+        a.oval(22, -73, 6, 20, "#ffacc1", w=0, turn=12)
+        a.add("</g>")
+    a.path("M-34 -41 Q-34 -64 0 -59 Q34 -64 34 -41 Q0 -51 -34 -41Z", "#fff3e7", "#af7781")
+    a.path(heart(0, -54, 10), "#ff8196")
+    a.save("hats/pal_bunny", mid=(100, 149))
+
+    a = Art()
+    for side in (-1, 1):
+        a.add(f'<g transform="scale({side} 1)">')
+        a.path("M0 -50 Q6 -84 47 -85 Q50 -62 30 -56 Q44 -31 19 -33 Q5 -35 0 -50Z", "#baa2ff", "#754f9b")
+        a.path(star(29, -69, 9, 0.45, 4), "#fff297", "#926498", 2)
+        a.spot(23, -46, 5, 5, "#fff5d4")
+        a.add("</g>")
+    a.oval(0, -52, 9, 13, "#ffe385")
+    a.save("hats/pal_moth", mid=(100, 144))
+
+    a = Art()
+    a.path("M-21 -43 Q-25 -90 43 -103 Q44 -82 31 -72 L22 -70 L30 -67 Q15 -47 -21 -43Z", "#73d4ff", "#3979ae")
+    a.stroke("M-29 -37 Q3 -62 33 -93", "#3c79ae", 4)
+    a.stroke("M-3 -66 L-1 -76 M10 -77 L13 -85 M8 -65 L18 -68", "#d7f5ff", 3)
+    a.oval(-22, -47, 11, 10, "#ffda70")
+    a.path(heart(-22, -47, 5), "#ff8a99", w=1)
+    a.save("hats/pal_bird", mid=(100, 148))
+
+
 def main() -> None:
     heads()
     hats()
+    friendship_hats()
     tails()
     faces()
     print(f"wrote {ART}")

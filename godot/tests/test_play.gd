@@ -1260,3 +1260,73 @@ func test_spine_cache_preserves_animation_and_skin_changes() -> void:
 	snek._render()
 	eq(snek._sampled[0], snek.head(), "refresh after movement")
 	await close()
+
+
+func test_friend_invitation_from_journal_and_keepsake() -> void:
+	await boot(func(st: GameState) -> void:
+		st.critters.frog = 5
+		st.critters.moth = 6)
+	var st: GameState = game.state
+	var garden: Garden = game.garden
+	var ui: GameUI = game.ui
+	eq(st.hats.pal_moth, 1, "old saves catch up on keepsakes")
+	game._on_action("invite", "ladybug", 1)
+	ok(not garden.critter, "a stranger cannot be called")
+	ui.open_journal("critters")
+	var buttons := ui._modal.find_children("*", "Button", true, false)
+	var invites := buttons.filter(func(b: Button) -> bool: return b.accessibility_name == "Invite Pip")
+	eq(invites.size(), 1, "journal offers the friend by name")
+	invites[0].pressed.emit()
+	ok(not ui.modal_open() and garden.critter.invited, "back to garden with guest")
+	eq(garden.critter.key, "frog", "invitation works even with no pond")
+	ok(garden.critter._goal.distance_to(garden.snek.head()) < 140, "friend seeks Snek")
+	game._on_action("invite", "moth", 1)
+	eq(garden.critter.key, "frog", "cannot replace the current guest")
+	garden.remove_critter()
+	ok(not ui.visitor_present and st.invite_day == 0, "missed visit returns the invitation")
+	game._on_action("invite", "frog", 1)
+	game._greet()
+	game._greet()
+	eq([st.critters.frog, st.invite_day, st.hats.pal_frog], [6, GameState.today(), 1], "one tap credit and one gift")
+	var saved := SaveStore.new(SAVE).recover(Time.get_unix_time_from_system())
+	eq([saved.critters.frog, saved.hats.pal_frog, saved.invite_day], [6, 1, GameState.today()], "save the gift and visit together")
+	game._on_action("hat", "pal_frog", 1)
+	eq(garden.snek.hat, "pal_frog", "wear the gift")
+	garden.remove_critter()
+	game._on_action("invite", "moth", 1)
+	ok(not garden.critter, "invitation already used")
+	game._visit("moth")
+	ok(garden.critter and not garden.critter.invited, "natural visitors still come")
+	game._greet()
+	eq(garden.snek._love, 0.0, "a different friend's gift gets a normal greeting")
+	garden.remove_critter()
+	game._visit("frog")
+	game._greet()
+	ok(garden.snek._love > 0, "Pip recognizes the lily pad")
+	await close()
+
+
+func test_friend_routines_leave_greeting_available() -> void:
+	await boot()
+	var garden: Garden = game.garden
+	var snek := garden.snek
+	for row in Data.CRITTERS:
+		snek.reset(1)
+		game.state.critters[row.key] = Data.FRIEND_AT
+		game._visit(row.key)
+		var guest := garden.critter
+		guest.position = guest._goal
+		play(1.2)
+		eq(snek.whim, "duet", row.friend_name + " meets Snek")
+		guest._process(0.5)
+		if row.key == "hedgehog":
+			ok(guest._nap > 0 and snek.whim == "sleepyhead", "Bramble and Snek nap together")
+		else:
+			ok(guest._joy > 0, "friend replies")
+		ok(not guest.greeted and guest.hit(guest.position + guest._sprite.position), "still tappable")
+		game._greet()
+		eq(game.state.critters[row.key], Data.FRIEND_AT + 1, "tap counts once")
+		ok(guest._wait > 3.0, "friends stay awhile")
+		garden.remove_critter()
+	eq(game.state.invite_day, 0, "natural visits never spend invitations")
+	await close()

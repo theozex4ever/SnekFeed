@@ -6,7 +6,7 @@ extends RefCounted
 const SAVE_VERSION := 2
 const COUNTS: Array[String] = [
 	"level", "best_level", "scales", "scales_spent", "sheds", "pets", "snacks_eaten", "butterflies",
-	"visits", "gift_day", "daily_day", "wish_days", "bubbles", "best_combo",
+	"visits", "gift_day", "invite_day", "daily_day", "wish_days", "bubbles", "best_combo",
 ]
 const NUMBERS: Array[String] = [
 	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at", "wand_ready_at", "daily_hearts",
@@ -47,6 +47,7 @@ var daily_day := 0
 var daily_progress := _zeroes(Data.DAILY_WISHES)
 var daily_hearts := 0.0  ## today's reward, also the receipt for automatic collection
 var wish_days := 0  ## days with two wishes, never a streak
+var invite_day := 0  ## last day an invited friend was greeted
 var gift_day := 0  ## local day number of the last present
 var bubbles := 0  ## popped by the player or by Snek
 var best_combo := 0  ## longest bubble streak
@@ -431,6 +432,14 @@ func pick_critter(night: bool, roll: float, rain := false) -> String:
 	return "" if pool.is_empty() else pool[mini(int(roll * pool.size()), pool.size() - 1)]
 
 
+func is_friend(key: String) -> bool:
+	return critters.get(key, 0) >= Data.FRIEND_AT
+
+
+func can_invite(key: String, day: int) -> bool:
+	return day > invite_day and is_friend(key)
+
+
 func greet_critter(key: String) -> float:
 	var gift := passive_rate(false) * Data.CRITTER_GIFT_SECONDS + 5.0 * pet_value()
 	critters[key] += 1
@@ -551,6 +560,8 @@ static func tidy_name(text: String) -> String:
 
 
 func stat(name: String) -> float:
+	if critters.has(name):
+		return critters[name]
 	match name:
 		"pets": return pets
 		"snacks": return snacks_eaten

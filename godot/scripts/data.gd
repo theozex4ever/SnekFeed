@@ -206,6 +206,9 @@ const SKINS: Array[Dictionary] = [
 # Spending scales never lowers their bonus. Art is drawn in place on the head, so a new hat
 # needs only its row here and its shape in tools/make_snek_art.py.
 
+const FRIEND_AT := 3
+const BEST_FRIEND_AT := 6
+
 const HATS: Array[Dictionary] = [
 	{key = "bow", name = "Ribbon Bow", cost = 3},
 	{key = "party", name = "Party Hat", cost = 6},
@@ -227,12 +230,28 @@ const HATS: Array[Dictionary] = [
 	{key = "star", name = "Shooting Star", stat = "bubbles", goal = 400},
 	{key = "moon", name = "Moon Pillow", stat = "wish_days", goal = 3},
 	{key = "nightcap", name = "Nightcap", stat = "sheds", goal = 2},
+	{key = "pal_ladybug", name = "Spotty Bow", stat = "ladybug", goal = BEST_FRIEND_AT},
+	{key = "pal_snail", name = "Swirl Shell", stat = "snail", goal = BEST_FRIEND_AT},
+	{key = "pal_hedgehog", name = "Acorn Cap", stat = "hedgehog", goal = BEST_FRIEND_AT},
+	{key = "pal_frog", name = "Lily Pad", stat = "frog", goal = BEST_FRIEND_AT},
+	{key = "pal_duck", name = "Sailor Cap", stat = "duck", goal = BEST_FRIEND_AT},
+	{key = "pal_bunny", name = "Bunny Ears", stat = "bunny", goal = BEST_FRIEND_AT},
+	{key = "pal_moth", name = "Moon Wings", stat = "moth", goal = BEST_FRIEND_AT},
+	{key = "pal_bird", name = "Sky Feather", stat = "bird", goal = BEST_FRIEND_AT},
 ]
 
 ## What each `stat` counts, for the wardrobe: "12/50 snacks".
 const STAT_WORDS := {
 	pets = "pets", snacks = "snacks", bubbles = "bubbles", best_combo = "streak", butterflies = "butterflies",
 	best_level = "level", visits = "presents", wish_days = "wish days", critters_met = "critters", decor = "home items", tasted = "flavors", sheds = "sheds",
+	ladybug = "Greet Dot",
+	snail = "Greet Miso",
+	hedgehog = "Greet Bramble",
+	frog = "Greet Pip",
+	duck = "Greet Puddle",
+	bunny = "Greet Clover",
+	moth = "Greet Lumi",
+	bird = "Greet Echo",
 }
 
 # --- Bubble time: a short, calm game with nothing to lose ---------------------------------
@@ -274,14 +293,14 @@ const CRITTER_GIFT_SECONDS := 60.0
 const CRITTER_MOOD := 12.0
 
 const CRITTERS: Array[Dictionary] = [
-	{key = "ladybug", name = "Ladybug", needs = "fern", count = 3, size = 30.0, night = false, blurb = "Counts her spots twice."},
-	{key = "snail", name = "Snail", needs = "pebble", count = 5, size = 42.0, night = false, rain = true, blurb = "Arrived right on time."},
-	{key = "hedgehog", name = "Hedgehog", needs = "mush", count = 3, size = 48.0, night = false, blurb = "Soft on the inside."},
-	{key = "frog", name = "Frog", needs = "pond", count = 1, size = 42.0, night = false, rain = true, blurb = "Reviews puddles."},
-	{key = "duck", name = "Duckling", needs = "pond", count = 5, size = 44.0, night = false, rain = true, blurb = "Lost, but having fun."},
-	{key = "bunny", name = "Bunny", needs = "house", count = 1, size = 50.0, night = false, blurb = "Here about the garden."},
-	{key = "moth", name = "Luna Moth", needs = "lantern", count = 1, size = 46.0, night = true, blurb = "Only visits after dark."},
-	{key = "bird", name = "Bluebird", needs = "tree", count = 1, size = 40.0, night = false, blurb = "Knows one good song."},
+	{key = "ladybug", friend_name = "Dot", routine = "We scatter fern leaves together.", name = "Ladybug", needs = "fern", count = 3, size = 30.0, night = false, blurb = "Counts her spots twice."},
+	{key = "snail", friend_name = "Miso", routine = "We leave a trail of silver sparkles.", name = "Snail", needs = "pebble", count = 5, size = 42.0, night = false, rain = true, blurb = "Arrived right on time."},
+	{key = "hedgehog", friend_name = "Bramble", routine = "We curl up for a tiny nap.", name = "Hedgehog", needs = "mush", count = 3, size = 48.0, night = false, blurb = "Soft on the inside."},
+	{key = "frog", friend_name = "Pip", routine = "We make ripples with a big hop.", name = "Frog", needs = "pond", count = 1, size = 42.0, night = false, rain = true, blurb = "Reviews puddles."},
+	{key = "duck", friend_name = "Puddle", routine = "We blow bubbles together.", name = "Duckling", needs = "pond", count = 5, size = 44.0, night = false, rain = true, blurb = "Lost, but having fun."},
+	{key = "bunny", friend_name = "Clover", routine = "We bounce and shake down petals.", name = "Bunny", needs = "house", count = 1, size = 50.0, night = false, blurb = "Here about the garden."},
+	{key = "moth", friend_name = "Lumi", routine = "We light up the garden together.", name = "Luna Moth", needs = "lantern", count = 1, size = 46.0, night = true, blurb = "Usually visits after dark."},
+	{key = "bird", friend_name = "Echo", routine = "We trade a little song.", name = "Bluebird", needs = "tree", count = 1, size = 40.0, night = false, blurb = "Knows one good song."},
 ]
 
 # --- Collection bonuses -------------------------------------------------------------

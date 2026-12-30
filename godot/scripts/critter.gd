@@ -7,6 +7,9 @@ signal answered(at: Vector2)
 
 var key: String
 var greeted := false
+var invited := false
+var greetings := 0
+var _nap := 0.0
 var _size: float
 var _goal: Vector2
 var _exit: Vector2
@@ -71,10 +74,15 @@ func _flies() -> bool:
 func _process(delta: float) -> void:
 	_t += delta
 	_joy = maxf(0.0, _joy - delta)
+	_nap = maxf(0.0, _nap - delta)
 	if _reply_in > 0.0:
 		_reply_in -= delta
 		if _reply_in <= 0.0:
-			_joy = 1.2
+			if greetings >= Data.FRIEND_AT and key == "hedgehog":
+				_nap = 2.6
+				_joy = 0.0
+			else:
+				_joy = 1.2
 			answered.emit(position + _sprite.position - Vector2(0, _size))
 	var target := _exit if _leaving else _goal
 	var gap := target - position
@@ -113,10 +121,13 @@ func _pose(delta: float, moving: bool) -> void:
 			angle = 0.06 * sin(_t * 1.6) if sleepy else 0.15 * pow(maxf(0.0, sin(_t * 2.2)), 3)
 		if _joy > 0.0:
 			var jump := 1.0 - _joy / 1.2
-			lift += sin(jump * PI) * (17.0 if sleepy else 32.0)
-			angle += TAU * smoothstep(0.1, 0.9, jump)
+			if greetings >= Data.FRIEND_AT and key in ["bunny", "frog"]:
+				lift += absf(sin(jump * PI * (2 if key == "bunny" else 1))) * (38.0 if key == "bunny" else 54.0)
+			else:
+				lift += sin(jump * PI) * (17.0 if sleepy else 32.0)
+				angle += TAU * smoothstep(0.1, 0.9, jump)
 			stretch += 0.09 * sin(jump * TAU)
-	_sprite.texture = _closed if not calm and (_blink < 0.0 or _joy > 0.7) else _open
+	_sprite.texture = _closed if _nap > 0 or (not calm and (_blink < 0.0 or _joy > 0.7)) else _open
 	if _flies():
 		if sleepy:
 			lift += 34.0 if calm else 34.0 + sin(_t * 1.9) * 3.0
@@ -151,8 +162,13 @@ func reply(to: Vector2) -> void:
 	_wait = maxf(_wait, 2.0)
 
 
-func greet() -> void:
+func greet(total: int) -> void:
 	greeted = true
-	_reply_in = 0.0
+	greetings = total
+	_nap = 0.0
 	_joy = 1.2
-	_wait = minf(_wait, 3.0)
+	# Give friends enough time to finish a shared routine even if tapped on arrival.
+	if greetings >= Data.FRIEND_AT:
+		_wait = 20.0 if greetings >= Data.BEST_FRIEND_AT else 14.0
+	else:
+		_wait = minf(_wait, 3.0)

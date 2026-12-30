@@ -614,3 +614,35 @@ func test_stories_survive_shedding_and_upgrade_old_saves() -> void:
 	ok(st.shed() > 0, "shed")
 	eq(GameState.from_dict(st.to_dict()).state.stories.duet, 4, "keep memories across sheds and saves")
 	ok(GameState.from_dict({stories = {duet = -1}}).has("error"), "reject invalid counts")
+
+
+func test_friendships_use_individual_greetings_and_survive_sheds() -> void:
+	var st: GameState = GameState.from_dict({version = 2, level = 15, best_level = 15, critters = {frog = 5, bunny = 2}}).state
+	ok(st.can_invite("frog", 100), "existing greetings count")
+	ok(not st.can_invite("bunny", 100) and not st.can_invite("unknown", 100), "only friends can visit on request")
+	st.greet_critter("bunny")
+	ok(st.is_friend("bunny"), "third greeting makes friends")
+	st.invite_day = 100
+	ok(not st.can_invite("frog", 100) and not st.can_invite("bunny", 99), "one shared invitation, even after clock rollback")
+	st.greet_critter("frog")
+	st.claim_hats()
+	eq([st.hats.pal_frog, st.hats.pal_bunny, st.hats.frog], [1, 0, 0], "only the right keepsake unlocks")
+	ok(st.shed() > 0, "shed")
+	st = GameState.from_dict(st.to_dict()).state
+	ok(not st.can_invite("frog", 100) and st.can_invite("frog", 101), "the invitation refreshes tomorrow")
+	eq([st.critters.frog, st.critters.bunny, st.hats.pal_frog], [6, 3, 1], "keep both bonds and gift")
+	ok(GameState.from_dict({invite_day = -1}).has("error"), "invalid invitation day")
+
+
+func test_all_best_friends_have_unique_wearable_gifts() -> void:
+	var names := {}
+	for row in Data.CRITTERS:
+		var st := state()
+		names[row.friend_name] = true
+		st.critters[row.key] = Data.BEST_FRIEND_AT
+		var hat := "pal_" + str(row.key)
+		ok(not st.buy_hat(hat), "never for sale")
+		st.claim_hats()
+		eq(st.hats[hat], 1, row.friend_name + " gives a hat")
+		eq(st.claim_hats().size(), 0, "no duplicates")
+	eq(names.size(), Data.CRITTERS.size(), "unique names")
