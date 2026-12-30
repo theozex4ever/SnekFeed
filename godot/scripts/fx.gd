@@ -7,6 +7,7 @@ const MAX := 220
 const HEART := preload("res://art/icons/heart.svg")
 const SPARK := preload("res://art/fx/spark.svg")
 const NOTE := preload("res://art/icons/song.svg")
+const PETAL := preload("res://art/fx/petal.svg")
 const DOT := preload("res://art/fx/dot.svg")
 const BUBBLE := preload("res://art/bubbles/blue.svg")
 const RING_POINTS := 40
@@ -69,6 +70,14 @@ func trail(kind: String, at: Vector2) -> void:
 		_add("spark", at, Vector2(randf_range(-14, 14), randf_range(-30, -6)), randf_range(0.6, 1.1), randf_range(9, 17), Color(1.0, 0.93, 0.62))
 
 
+func petals(at: Vector2, leaves: bool) -> void:
+	var spread := 18.0 if leaves else 52.0
+	for i in (5 if leaves else 14):
+		var pos := at + Vector2(randf_range(-spread, spread), randf_range(-16, 12))
+		var color := Data.MINT_DEEP if leaves else Data.PINK.lerp(Data.WHITE, randf() * 0.65)
+		_add("petal", pos, Vector2(randf_range(-20, 20), randf_range(32, 48)), 1.2 if leaves else 2.5, randf_range(10, 18), color)
+
+
 func ring(at: Vector2, color := Data.WHITE, size := 60.0) -> void:
 	_add("ring", at, Vector2.ZERO, 0.5, size, color)
 
@@ -94,7 +103,7 @@ func _process(delta: float) -> void:
 		match b.kind:
 			"crumb": b.vel.y += 420.0 * delta
 			"spark": b.vel *= maxf(0.0, 1.0 - 3.0 * delta)
-			"heart", "note", "bubble": b.pos.x += sin(b.life * 6.0 + b.phase) * 20.0 * delta
+			"heart", "note", "bubble", "petal": b.pos.x += sin(b.life * 6.0 + b.phase) * 20.0 * delta
 	_bits = _bits.filter(func(b: Bit) -> bool: return b.life > 0.0)
 	queue_redraw()
 
@@ -115,6 +124,8 @@ func _draw() -> void:
 				_stamp(SPARK, b.pos, b.size * (0.4 + k), b.life * 3.0, c)
 			"bubble":
 				_stamp(BUBBLE, b.pos, b.size * minf(1.0, (1.0 - k) * 5.0), 0.0, c)
+			"petal":
+				_stamp(PETAL, b.pos, b.size, b.phase + 2.8 * b.life, c)
 			"crumb":
 				_stamp(DOT, b.pos, b.size * k + 1.0, 0.0, b.color)
 			"ring":

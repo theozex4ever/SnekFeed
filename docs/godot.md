@@ -32,7 +32,9 @@ godot/
   scripts/game_state.gd  economy, shedding, collection, wishes and presents (no nodes)
   scripts/feeding.gd     snack lifecycle (no nodes)
   scripts/save_store.gd  saves, recovery, import from the Python game, backup codes
+  scripts/title.gd       opening meadow and entry into the garden
   scripts/game.gd        main loop that wires everything together
+  scripts/garden_life.gd quiet encounters with visitors, weather and furniture
   scripts/garden.gd      the home: decor, sky, critters, present
   scripts/plot.gd        terrarium sizes and where every home piece stands (no nodes)
   scripts/arranger.gd    dragging home pieces around
@@ -79,6 +81,11 @@ to change the chirp.
 
 ## Playing in the garden
 
+Choose **Meet Snek** on the title screen, or **Continue** if you have a save. You can also press
+Enter or Space. Pet Snek on the title screen for a smile. Hearts start counting in the garden.
+Short speech bubbles introduce petting, Feed and Home as you play. They fade on their own and
+let taps through.
+
 Tap the portrait or hearts for growth, tummy, mood and income. The portrait wears your chosen
 skin and hat. The gear opens My Snek, Journal, Settings and the color switch. Dark mode is saved
 separately from progress and leaves the garden’s day and night cycle unchanged.
@@ -101,6 +108,52 @@ down (right in landscape) to return to the garden. The camera stays put.
     next stroke starts a fresh set. Every completed trail still lifts mood, even if it misses the buds.
 - Care shows mood, cleanliness, the bath and upgrades. Tidy up appears when there’s a mess.
 - Style opens the wardrobe with separate Skins, Hats and Shed tabs. Tap a worn hat to remove it.
+
+## Daily Wishes
+
+At level 2, tap Snek’s portrait or the gear and choose **Daily Wishes**. Progress counts
+automatically, even before you open the list. Tap a wish’s counter to jump to its activity.
+Each day brings three choices. One involves pets or nose boops, one involves Firefly Trail,
+and the third asks for snacks, bubbles or a bath. The first two are always free to do.
+
+Grant any two to receive hearts worth a minute of passive income plus 12 pets. The third
+is optional. Complete two wishes on three separate days to earn the **Moon Pillow** hat
+in Style. The days can be as far apart as you like. Wishes refresh at local midnight and
+survive shedding. The daily present and Snek’s occasional snack cravings still work separately.
+
+## Getting to know Snek
+
+Open **My Snek** from the portrait to see up to two personality traits. Snek remembers recent
+activities across visits and sheds. Older saves start with a clean slate. Time away never
+erases a habit, and personality has no effect on income, growth or rewards.
+
+| Trait | What encourages it | What Snek might do |
+|---|---|---|
+| Cuddly | Pet or stroke Snek | Follow your pointer or return to your last touch with heart eyes |
+| Mischievous | Boop the nose | Dart sideways and stick out their tongue |
+| Foodie | Order snacks yourself | Dream of the most eaten unlocked snack and show heart eyes after eating it |
+| Curious | Greet visitors or catch butterflies | Investigate a visitor or nearby decoration |
+| Playful | Pop bubbles or open all three Firefly Trail flowers | Chase their own tail |
+| Sleepyhead | Finish baths | Take a short nap, preferably by a Warm Rock |
+
+Even a new Snek can surprise you. These moments happen during quiet garden time. A pet,
+snack order or activity interrupts them. Only a snack bubble **with a heart** is a wish
+that grants extra growth.
+
+## Garden stories
+
+Open **Menu → Journal → Stories** for eight little memories told in Snek’s own words.
+Undiscovered stories have hints. Snek can catch a raindrop, answer a visitor, or shake
+petals from a Blossom Tree. Come back after more than a minute away for a special hello.
+Leave a little quiet time between activities so Snek can explore.
+
+Snek favors new discoveries and places that suit their personality. Only furniture out
+in the garden counts. Some moments depend on daylight or darkness. Visitors and
+butterflies wait during menus, arranging, baths and games. You can still tap a visitor
+for their gift after a duet.
+
+The first discovery saves immediately. Repeat visits add to a story’s count, and stories
+survive shedding. There are no deadlines, income bonuses or penalties for interruptions.
 
 ## Caring for Snek
 

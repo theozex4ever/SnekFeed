@@ -732,6 +732,7 @@ func test_garden_cleanup_and_bath() -> void:
 	ok(bath.foam[1] > 0.0 and bath.foam[-1] == 0.0, "foam builds where the sponge travelled")
 	game._back()
 	eq([st.mood, st.dirt, game.care.bathing], [72.0, 36, false], "leaving early keeps the need for a bath")
+	eq(st.habits.sleepyhead, 0, "a skipped bath leaves no memory")
 	game._on_action("bath", "", 1)
 	bath = game.care.bath
 	eq(bath._progress, 0.0, "a fresh sponge on re-entry")
@@ -753,6 +754,7 @@ func test_garden_cleanup_and_bath() -> void:
 		if not game.care.bathing:
 			break
 	eq([st.mood, st.dirt, game.care.bathing], [90.0, 0, false], "finish the rinse for one reward")
+	ok(st.habits.sleepyhead > 0, "a full bath encourages naps")
 	ok(game.garden.snek.visible and not game.garden.scenery.visible, "finishing the bath brings Snek back")
 	st.bathe()
 	eq(st.mood, 90.0, "no repeat bonus")
@@ -903,4 +905,358 @@ func test_flowers_open_on_visits_and_survive_rotation() -> void:
 	ok(trail.flowers[0] != first and trail.blooms == 0, "the next drawing replants the buds")
 	game._back()
 	ok(not trail.active and not game.garden.scenery.visible, "leaving the trail clears the tint")
+	await close()
+
+
+func test_scenery_stays_on_one_side_during_a_crossing() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 20
+		for key in ["mush", "fern", "pebble", "tree"]:
+			st.decor[key] = 1)
+	var garden: Garden = game.garden
+	for key in ["mush", "fern", "pebble", "tree"]:
+		var piece: Node2D = garden.pieces[key + ":0"]
+		var body := garden.snek.segments
+		for offset in [Vector2(400, 0), Vector2(0, -30), Vector2(0, 12), Vector2(0, -30), Vector2(400, 0)]:
+			body.fill(piece.position + offset)
+			garden.snek.segments = body
+			for i in 3:
+				garden._sort_against_snek()
+			eq(piece.z_index, 1 if key == "tree" and offset.x == 0 else 0, key + " at " + str(offset))
+	await close()
+
+
+func test_title_and_first_hints() -> void:
+	var title := load("res://scenes/title.tscn").instantiate() as Node2D
+	tree.root.add_child(title)
+	await tree.process_frame
+	ok(title._start.is_visible_in_tree(), "title offers an entry point")
+	ok(title._snek.segments.size() > 2, "Snek is posed before the first frame")
+	title.queue_free()
+	await tree.process_frame
+	await boot()
+	var ui: GameUI = game.ui
+	ui.refresh()
+	ok(ui._hint.visible and "stroke" in ui._hint_text.text, "first greeting")
+	eq(ui._hint.mouse_filter, Control.MOUSE_FILTER_IGNORE, "a pet passes through the bubble")
+	ui._process(8)
+	ui.refresh()
+	ok(not ui._hint.visible, "no permanent prompt")
+	for i in 12:
+		click(on_snek())
+	ui.refresh()
+	ok(ui._hint.visible and "Feed" in ui._hint_text.text, "show where to spend hearts")
+	ui._pick_tab("snack")
+	ui.refresh()
+	ok(not ui._hint.visible, "no hints over the pantry")
+	row("berry").pressed.emit()
+	ui.close_sheet()
+	ui.refresh()
+	ok(not ui._hint.visible, "no second order while food is on the way")
+	play(20)
+	ui.refresh()
+	ok("grow" in ui._hint_text.text, "explain growth after eating")
+	await close()
+
+
+func test_spontaneous_garden_behaviors() -> void:
+	await boot()
+	var snek: Snek = game.garden.snek
+	var expressions: Array[String] = []
+	snek.expressed.connect(func(kind: String) -> void: expressions.append(kind))
+	game._whim_t = 0
+	play(0.1)
+	ok(snek.whim != "", "a new Snek has spontaneous moments")
+	game.ui._pick_tab("stats")
+	play(0.1)
+	eq(snek.whim, "", "the sheet interrupts the detour")
+	game.ui.close_sheet()
+	game.state.eaten.berry = 2
+	game._wish_t = 1000.0
+	game._rain_t = 1000.0
+	game._sneeze_t = 1000.0
+	for kind: String in game.state.habits:
+		snek.reset(1)
+		game._whim_t = 1000.0
+		expressions.clear()
+		game._last_touch = snek.head() + Vector2(100, 0)
+		game._indulge(kind)
+		play(0.2)
+		if kind == "foodie":
+			ok(game._thought.visible and not game._thought_heart.visible, "a daydream isn't a paid wish")
+		play(8)
+		eq(expressions, [kind], kind + " gets one reaction")
+		eq(snek.whim, "", kind + " ends on its own")
+		ok(snek.roam().grow(0.01).has_point(snek.head()), "in bounds")
+	eq(game.state.hearts, 0.0, "spontaneous moments don't farm hearts")
+	await close()
+
+
+func test_shared_activities_and_interruptions() -> void:
+	await boot()
+	var snek: Snek = game.garden.snek
+	var st: GameState = game.state
+	game._indulge("playful")
+	game._pet(snek.head())
+	game._pet(snek.head())
+	eq([snek.whim, st.habits.cuddly], ["", 4], "petting interrupts and repeated strokes count once")
+	play(3.2)
+	game._pet(snek.head())
+	eq(st.personality(), ["cuddly"], "shared pets build trust")
+	game.ui._pick_tab("stats")
+	var cards: Array = game.ui._list.find_children("*", "Label", true, false)
+	ok(cards.any(func(label: Label) -> bool: return label.text == "Cuddly"), "profile shows the learned trait")
+	game.ui.close_sheet()
+	st.hearts = 100
+	game._indulge("sleepyhead")
+	game._on_action("snack", "berry", 1)
+	play(0.1)
+	eq([snek.whim, st.habits.foodie], ["", 4], "a manual order takes priority even before landing")
+	play(15)
+	eq(st.snacks_eaten, 1, "finished the order")
+	game._indulge("curious")
+	game._on_action("trail", "", 1)
+	play(0.1)
+	eq(snek.whim, "", "playtime takes priority")
+	await close()
+
+
+func test_personality_tracks_moving_targets_and_varies() -> void:
+	await boot()
+	var snek: Snek = game.garden.snek
+	var st: GameState = game.state
+	st.remember("playful")
+	st.remember("playful")
+	game._previous_whim = "playful"
+	game._whim_t = 0.0
+	game._whims(0.1)
+	ok(snek.whim != "" and snek.whim != "playful", "a strong preference still allows variety")
+	snek.curiosity = snek.head() + Vector2(-120, 0)
+	game._indulge("curious")
+	snek.curiosity += Vector2(0, 60)
+	snek.advance(0.05, game.feeding, {}, false)
+	eq(snek._interest, snek.curiosity, "a moving visitor catches Snek's eye")
+	snek.pointer = snek.head() + Vector2(-90, 0)
+	game._indulge("cuddly")
+	snek.pointer += Vector2(0, 30)
+	play(0.1)
+	eq(snek._interest, snek.pointer, "approach follows the hand")
+	snek.reset(1)
+	eq(snek.whim, "", "a new garden cancels the old approach")
+	game._boop(snek.head())
+	ok(st.habits.mischievous > 0, "boops encourage mischief")
+	await close()
+
+
+func test_quiet_spots_and_daydreams() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 6
+		st.decor.rock = 1
+		st.decor.fern = 1)
+	var garden: Garden = game.garden
+	var snek := garden.snek
+	garden.pieces["fern:0"].position = snek.head() + Vector2(20, 0)
+	garden.pieces["rock:0"].position = snek.head() + Vector2(100, 0)
+	game._indulge("sleepyhead")
+	eq(snek._interest, garden.pieces["rock:0"].position, "a warm rock is a favorite nap spot")
+	game._indulge("curious")
+	eq(snek._interest, garden.pieces["fern:0"].position, "sniff the nearest piece")
+	game.state.eaten.berry = 2
+	game.state.wish = "blue"
+	game._indulge("foodie")
+	game._update_thought()
+	ok(game._thought_heart.visible and game._thought_snack.texture == load("res://art/snacks/blue.svg"), "a real wish takes priority")
+	await close()
+
+
+func test_daily_wishes_from_menu_to_reward() -> void:
+	await boot(func(st: GameState) -> void:
+		st.level = 2
+		st.hearts = 100)
+	var st: GameState = game.state
+	var ui: GameUI = game.ui
+	eq(st.daily_day, GameState.today(), "open today's wishes on a returning save")
+	# Pick a future cycle boundary for pets, flowers and snacks, regardless of local date.
+	var day := (GameState.today() / 12 + 1) * 12
+	st.start_daily(day)
+	ui._pick_tab("menu")
+	ui._list.get_child(0).pressed.emit()
+	eq(ui.tab, "daily", "daily page is reachable")
+	ui._list.get_child(1).find_children("*", "Button", true, false)[0].pressed.emit()
+	ok(not ui.sheet_open, "pet shortcut returns to the garden")
+	for i in 12:
+		click(on_snek())
+	eq(st.daily_done(), 1, "pets grant a wish")
+	ui._pick_tab("stats")
+	ui._list.get_child(0).pressed.emit()
+	ui._list.get_child(3).find_children("*", "Button", true, false)[0].pressed.emit()
+	eq(ui.tab, "snack", "snack shortcut opens Feed")
+	game._on_action("snack", "berry", 2)
+	eq(st.daily_progress.snacks, 0, "wait for the bites")
+	ui._pick_tab("daily")
+	play(25)
+	eq([st.daily_done(), st.wish_days], [2, 1], "full meals trigger the automatic gift")
+	var saved: GameState = SaveStore.new(SAVE).recover(Time.get_unix_time_from_system())
+	eq([saved.wish_days, saved.daily_done()], [1, 2], "reward and receipt saved together")
+	var paid := st.daily_hearts
+	ui._list.get_child(2).find_children("*", "Button", true, false)[0].pressed.emit()
+	var trail: FireflyTrail = game.garden.trail
+	ok(trail.active, "flower shortcut starts the trail")
+	for flower in trail.flowers:
+		trail.begin(flower)
+		trail.drawing = false
+		play(10)
+	eq([st.daily_done(), st.wish_days, st.daily_hearts], [3, 1, paid], "the optional third wish earns no second gift")
+	await close()
+
+
+func test_daily_wishes_other_activities_and_rollover() -> void:
+	await boot(func(st: GameState) -> void: st.level = 4)
+	var st: GameState = game.state
+	var ui: GameUI = game.ui
+	var day := (GameState.today() / 12 + 1) * 12
+	st.start_daily(day + 1)
+	game._pet(game.garden.snek.head())
+	eq(st.daily_progress.boops, 0, "a regular pet isn't a boop")
+	for i in 3:
+		game._boop(game.garden.snek.face())
+	ui._pick_tab("daily")
+	ui._visit_wish("bubbles")
+	ok(game.garden.bubbles.running, "bubbles shortcut")
+	for i in 15:
+		game._bubble_popped(Vector2.ZERO, false, i + 1, i % 2 == 0)
+	eq([st.daily_done(), st.wish_days], [2, 1], "both players' pops count")
+	game._back()
+	st.start_daily(day + 2)
+	ui._pick_tab("daily")
+	ui._visit_wish("bath")
+	game._back()
+	eq(st.daily_progress.bath, 0, "leaving the bath early doesn't count")
+	game._on_action("bath", "", 1)
+	game._bathed()
+	eq(st.daily_progress.bath, 1, "full bath")
+	game._on_action("trail", "", 1)
+	var trail: FireflyTrail = game.garden.trail
+	trail.begin(Vector2.ZERO)
+	trail.drawing = false
+	play(4)
+	eq(st.daily_progress.lights, 1, "only visited lights count")
+	game._back()
+	ui._pick_tab("daily")
+	st.daily_day = GameState.today() - 1
+	game._new_day()
+	eq([st.daily_day, st.daily_done(), st.wish_days], [GameState.today(), 0, 1], "rollover refreshes an open page")
+	await close()
+
+
+func test_garden_stories_wait_for_an_actual_encounter() -> void:
+	await boot()
+	var garden: Garden = game.garden
+	var st: GameState = game.state
+	game._welcome(90.0, 10.0)
+	play(0.2)
+	eq(garden.snek.whim, "", "wait for welcome card dismissal")
+	game.ui.close_modal()
+	play(5)
+	eq(st.stories.welcome, 1, "one welcome after a break")
+	garden.weather.start(20)
+	play(4)
+	eq(st.stories.raindrops, 1, "one taste per shower")
+	garden.invite("ladybug")
+	var guest := garden.critter
+	guest.position = garden.snek.head() + Vector2(120, 0)
+	guest._goal = guest.position
+	play(0.1)
+	eq(garden.snek.whim, "duet", "settled visitor gets Snek's attention")
+	garden.remove_critter()
+	play(2)
+	eq(st.stories.duet, 0, "departed visitor can't reply")
+	garden.invite("ladybug")
+	guest = garden.critter
+	guest.position = garden.snek.head() + Vector2(100, 0)
+	guest._goal = guest.position
+	play(3)
+	eq([st.stories.duet, guest.greeted, st.critters.ladybug], [1, false, 0], "a duet leaves the gift for the player")
+	guest._process(0.2)
+	ok(guest._joy == 0, "the visitor listens first")
+	guest._process(0.3)
+	ok(guest._joy > 0, "the guest responds")
+	game._greet()
+	eq(st.critters.ladybug, 1, "greeting still works")
+	var saved := SaveStore.new(SAVE).recover(Time.get_unix_time_from_system())
+	eq(saved.stories, st.stories, "discoveries checkpoint immediately")
+	game.ui.open_journal("stories")
+	var labels: Array = game.ui._modal.find_children("*", "Label", true, false)
+	ok(labels.any(func(label: Label) -> bool: return label.text == "A tiny duet"), "discovered stories are readable")
+	await close()
+
+
+func test_visitors_wait_during_activities_and_menus() -> void:
+	await boot()
+	var garden: Garden = game.garden
+	garden.summon_butterfly()
+	garden.invite("frog")
+	var before: float = game._critter_t
+	game._on_action("trail", "", 1)
+	play(2)
+	ok(not garden.critter.is_processing() and not garden.butterfly.is_processing(), "hidden visitors wait")
+	eq(game._critter_t, before, "no unseen arrivals")
+	game._back()
+	game.ui._pick_tab("menu")
+	play(1)
+	ok(not garden.critter.is_processing(), "menu covers the garden")
+	game.ui.close_sheet()
+	play(0.1)
+	ok(garden.critter.is_processing() and garden.butterfly.is_processing(), "resume both visits")
+	await close()
+
+
+func test_garden_stories_use_visible_furniture_and_time() -> void:
+	await boot()
+	var garden: Garden = game.garden
+	var st: GameState = game.state
+	var snek := garden.snek
+	var life: GardenLife = game._life
+	game._whim_t = 1000
+	game._rain_t = 1000
+	game._critter_t = 1000
+	for key: String in Data.SPOTS:
+		var row: Dictionary = Data.SPOTS[key]
+		st.decor[key] = 1
+		garden.sync_home(st, true)
+		snek.reset(1)
+		garden.pieces[key + ":0"].position = snek.head() + Vector2(115, 0)
+		if row.has("night"):
+			snek.night = not row.night
+			ok(not life.visit(garden, st, []), "wrong time of day for " + key)
+			snek.night = row.night
+		var before: int = st.stories[row.key]
+		ok(life.visit(garden, st, []), "available " + key)
+		eq(snek.whim, row.key, "matching behavior")
+		play(3)
+		eq(st.stories[row.key], before + 1, "completed visit to " + key)
+		st.decor[key] = 0
+		garden.sync_home(st, true)
+		ok(not life.visit(garden, st, []), "no visit to removed " + key)
+	await close()
+
+
+func test_spine_cache_preserves_animation_and_skin_changes() -> void:
+	await boot()
+	var snek: Snek = game.garden.snek
+	snek.reset(30)
+	snek._render()
+	var original := snek._buffer.duplicate()
+	snek.set_skin("bit")
+	snek._render()
+	ok(snek._buffer != original, "pixel snapping")
+	snek.set_skin("mint")
+	snek._render()
+	ok(snek._buffer == original, "pixel snapping never corrupts the cached curve")
+	snek._t += 0.4
+	snek._render()
+	ok(snek._buffer != original, "breathing continues while still")
+	snek.segments[0] += Vector2(2, 0)
+	snek._render()
+	eq(snek._sampled[0], snek.head(), "refresh after movement")
 	await close()

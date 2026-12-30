@@ -521,3 +521,96 @@ func test_rain_lovers_come_more_often_in_the_rain() -> void:
 		return n
 	eq([snails.call(false), snails.call(true)], [50, 80], "snails out of 100 visits")
 	eq(state().pick_critter(true, 0.0, true), "", "rain alone invites nobody")
+
+
+func test_personality_follows_recent_shared_experiences() -> void:
+	var st: GameState = GameState.from_dict({version = 2}).state
+	eq(st.personality(), [], "old saves can grow new traits")
+	var income := st.pet_value()
+	st.remember("cuddly")
+	eq(st.personality(), [], "one interaction doesn't define Snek")
+	st.remember("cuddly")
+	st.remember("curious")
+	st.remember("curious")
+	eq(st.personality(), ["curious", "cuddly"], "two interests can coexist")
+	near(st.pet_value(), income, "traits don't affect income")
+	var back: GameState = GameState.from_dict(st.to_dict()).state
+	back.credit_away(864000)
+	back.level = back.shed_level()
+	ok(back.shed() > 0, "shed")
+	eq(back.personality(), st.personality(), "memory survives saving, absence and shedding")
+	for i in 20:
+		back.remember("playful")
+	eq(back.personality(), ["playful"], "new habits displace older ones")
+	eq(back.habits.playful, GameState.HABIT_LIMIT, "a favorite cannot grow forever")
+	for bad in [-1, 0.5, 17, "four"]:
+		ok(GameState.from_dict({habits = {playful = bad}}).has("error"), "reject malformed memories")
+
+
+func test_favorite_snack_is_available() -> void:
+	var st := state()
+	eq(st.favorite_snack(), "", "no favorite before the first bite")
+	st.eaten.berry = 1
+	st.eaten.blue = 4
+	eq(st.favorite_snack(), "berry", "locked favorites wait until they return")
+	st.level = Data.snack("blue").unlock
+	eq(st.favorite_snack(), "blue", "most eaten unlocked snack")
+
+
+func test_daily_wishes_rotate_without_gating_the_reward() -> void:
+	var st: GameState = GameState.from_dict({version = 2}).state
+	ok(not st.start_daily(100) and st.daily_wishes().is_empty(), "wait for level two")
+	st.best_level = 2
+	var seen := {}
+	for day in range(100, 112):
+		ok(st.start_daily(day), "fresh day")
+		var wishes := st.daily_wishes()
+		eq(wishes.size(), 3, "three wishes")
+		seen[str(wishes)] = true
+		for key in wishes:
+			var row := Data.find(Data.DAILY_WISHES, key)
+			ok(ResourceLoader.exists("res://art/%s.svg" % row.art), "wish has an illustration")
+		ok(wishes[0] in ["pets", "boops"] and wishes[1] in ["blooms", "lights"], "two free activities even after a shed")
+		ok(not st.start_daily(day) and not st.start_daily(day - 1), "reopening or setting the clock back preserves the list")
+	eq(seen.size(), 12, "twelve different combinations")
+
+
+func test_wish_rewards_are_once_per_day_and_never_need_a_streak() -> void:
+	var st := state({level = 15, best_level = 15})
+	for day in [120, 135, 200]:
+		ok(st.start_daily(day), "come back whenever")
+		eq([st.daily_done(), st.daily_hearts], [0, 0.0], "new daily progress")
+		var wishes := st.daily_wishes()
+		var before := st.hearts
+		for i in 3:
+			var key := wishes[i]
+			var row := Data.find(Data.DAILY_WISHES, key)
+			for n in row.goal:
+				eq(st.advance_daily(key), n == row.goal - 1, "only reaching the goal completes a wish")
+			eq(st.daily_done(), i + 1, "count full wishes")
+			ok(not st.advance_daily(key), "a completed wish cannot repeat")
+			if i == 0:
+				near(st.hearts, before, "one is not enough")
+			else:
+				ok(st.daily_hearts > 0, "second grants a gift")
+				near(st.hearts, before + st.daily_hearts, "one reward even after all three")
+			st = GameState.from_dict(st.to_dict()).state
+		if day == 120:
+			ok(st.shed() > 0, "shed")
+			eq(st.daily_done(), 3, "shedding cannot reopen the reward")
+		st.claim_hats()
+		eq(st.hats.moon, int(day == 200), "Moon Pillow on the third completed day")
+	eq([st.wish_days, st.visits], [3, 0], "independent from presents")
+	ok(GameState.from_dict({daily_progress = {bath = 2}}).has("error"), "invalid progress rejected")
+	ok(GameState.from_dict({daily_progress = {lights = -1}}).has("error"), "no negative progress")
+
+
+func test_stories_survive_shedding_and_upgrade_old_saves() -> void:
+	var st: GameState = GameState.from_dict({version = 2, level = 15, best_level = 15}).state
+	for row in Data.STORIES:
+		eq(st.stories[row.key], 0, "old saves begin with no stories")
+		ok(ResourceLoader.exists("res://art/%s.svg" % row.art), "illustration for " + row.key)
+	st.stories.duet = 4
+	ok(st.shed() > 0, "shed")
+	eq(GameState.from_dict(st.to_dict()).state.stories.duet, 4, "keep memories across sheds and saves")
+	ok(GameState.from_dict({stories = {duet = -1}}).has("error"), "reject invalid counts")

@@ -3,6 +3,7 @@ extends Node2D
 ## A visitor that hops in, looks around, and leaves happier if greeted.
 
 signal left
+signal answered(at: Vector2)
 
 var key: String
 var greeted := false
@@ -13,6 +14,7 @@ var _wait := 0.0
 var _leaving := false
 var _t := 0.0
 var _hop := 0.0
+var _reply_in := 0.0
 var _joy := 0.0
 var _blink := randf_range(1.0, 3.5)
 var _facing := 1.0
@@ -69,6 +71,11 @@ func _flies() -> bool:
 func _process(delta: float) -> void:
 	_t += delta
 	_joy = maxf(0.0, _joy - delta)
+	if _reply_in > 0.0:
+		_reply_in -= delta
+		if _reply_in <= 0.0:
+			_joy = 1.2
+			answered.emit(position + _sprite.position - Vector2(0, _size))
 	var target := _exit if _leaving else _goal
 	var gap := target - position
 	var moving := gap.length() > 4.0
@@ -133,7 +140,19 @@ func hit(p: Vector2, slack := 0.0) -> bool:
 	return not greeted and p.distance_to(position + _sprite.position) < _size * 0.7 + slack
 
 
+func can_reply() -> bool:
+	return not _leaving and position.distance_to(_goal) <= 4.0
+
+
+## A social response leaves the player's greeting and gift available.
+func reply(to: Vector2) -> void:
+	_facing = -1.0 if to.x < position.x else 1.0
+	_reply_in = 0.48
+	_wait = maxf(_wait, 2.0)
+
+
 func greet() -> void:
 	greeted = true
+	_reply_in = 0.0
 	_joy = 1.2
 	_wait = minf(_wait, 3.0)

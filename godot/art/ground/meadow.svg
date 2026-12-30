@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="900" viewBox="0 0 1800 900">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#88d9f4"/><stop offset=".58" stop-color="#ffefd0"/>
+    </linearGradient>
+    <linearGradient id="grass" x2="0" y2="1">
+      <stop stop-color="#dff7af"/><stop offset="1" stop-color="#84d7ad"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1800V900H0Z"/>
+  <g fill="#fffdf1" opacity=".86">
+    <path d="M125 248Q126 202 197 203C219 112 340 99 380 192Q450 183 465 231Q532 228 542 248Z"/>
+    <path d="M1250 300Q1263 270 1313 273Q1325 209 1405 221C1445 107 1605 133 1622 250Q1704 239 1710 300Z"/>
+    <rect x="341" y="267" width="166" height="12" rx="6"/>
+    <rect x="1210" y="316" width="112" height="10" rx="5"/>
+  </g>
+  <path fill="#99daca" d="M0 432Q230 240 601 435Q790 342 970 452Q1440 235 1800 430V900H0Z"/>
+  <path fill="#a8e0a2" d="M0 423Q265 399 674 511Q1110 344 1800 466V900H0Z"/>
+  <path fill="url(#grass)" d="M0 515Q450 434 900 500Q1350 421 1800 490V900H0Z"/>
+  <path fill="#68c49c" opacity=".44" d="M0 627Q287 671 644 900H0ZM1800 635Q1501 664 1156 900H1800Z"/>
+</svg>

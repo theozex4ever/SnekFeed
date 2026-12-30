@@ -1090,6 +1090,21 @@ def hats() -> None:
     a.stroke("M31 -42 Q33 -39 36 -41.5", INK, 2)
     a.save("hats/star")
 
+    # A sleepy crescent resting on a little cloud.
+    a = Art()
+    a.path("M-11 -99 C-55 -80 -25 -24 13 -47 Q25 -54 26 -67 C0 -53 -21 -76 -11 -99Z", "#ffdc75", "#ae7040")
+    a.stroke("M-27 -73 Q-24 -69 -20 -73", INK, 2.6)
+    a.spot(-25, -66, 4, 2.5, "#ff998b")
+    a.path(
+        "M-34 -36 C-50 -36 -46 -55 -32 -54 C-30 -66 -13 -65 -9 -58 C0 -72 19 -69 22 -57 "
+        "C43 -62 50 -35 32 -35 Q0 -44 -34 -36Z",
+        "#d8ceff",
+        "#8262ae",
+    )
+    a.path(star(15, -84, 12, 0.52, 5, 9), "#ffea8c", "#b57737", 2.4)
+    a.path(star(34, -72, 7, 0.4, 4), "#fffaf0", "#9876bf", 2)
+    a.save("hats/moon")
+
     # Lucky Clover.
     a = Art()
     a.add('<g transform="translate(-24 -48) rotate(-16)">')

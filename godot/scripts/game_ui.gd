@@ -11,9 +11,17 @@ signal reset_requested
 
 const DOCK := [
 	["snack", "Feed", "snacks/berry"], ["decor", "Home", "decor/house"],
-	["play", "Play", "icons/kite"], ["care", "Care", "icons/bath"], ["shed", "Style", "hats/bow"],
+	["play", "Play", "icons/ball"], ["care", "Care", "icons/bath"], ["shed", "Style", "hats/bow"],
 ]
-const TITLES := {snack = "Pantry", decor = "Home", play = "Playtime", care = "Care", shed = "Wardrobe", menu = "Menu", stats = "My Snek"}
+const TITLES := {snack = "Pantry", decor = "Home", play = "Playtime", care = "Care", shed = "Wardrobe", menu = "Menu", stats = "My Snek", daily = "Daily Wishes"}
+const PERSONALITY := {
+	cuddly = ["Cuddly", "icons/heart", "I like to come back for another pet."],
+	foodie = ["Foodie", "snacks/berry", "I daydream about my favorite snack."],
+	curious = ["Curious", "critters/bunny", "I like to sniff around and meet visitors."],
+	playful = ["Playful", "icons/ball", "Sometimes I try to catch my own tail!"],
+	mischievous = ["Mischievous", "icons/sparkle", "I dash off and stick my tongue out!"],
+	sleepyhead = ["Sleepyhead", "icons/bath", "I love a bath and a cozy nap."],
+}
 const CONFIRM_SECONDS := 3.0
 const ACCENTS := {snack = Color("ffc4b9"), decor = Color("b3e6bb"), play = Color("ffda85"), care = Color("a6e4eb"), shed = Color("dbbff5")}
 const TASTY_FACE := "res://art/toasty.png"  ## put a picture here to replace Snek in the Tasty! joke
@@ -99,6 +107,9 @@ var _toast: PanelContainer
 var _tasty: Control
 var _hint: PanelContainer
 var _hint_text: Label
+var _hint_icon: TextureRect
+var _hint_message := ""
+var _hint_left := 0.0
 var _frenzy: PanelContainer
 var _frenzy_bar: ProgressBar
 var _wand: Button
@@ -126,6 +137,7 @@ func _init() -> void:
 
 func bind(st: GameState, feeding: Feeding) -> void:
 	_st = st
+	_hint_message = ""
 	_feeding = feeding
 	_shown_hearts = st.hearts
 
@@ -453,13 +465,19 @@ func _build_panel() -> Control:
 
 
 func _build_overlays() -> void:
-	_hint = Look.card(Look.paper, 16, 10, 4)
+	_hint = Look.card(Look.paper, 24, 10, 4)
+	_hint.draw.connect(func() -> void:
+		_hint.draw_colored_polygon(PackedVector2Array([Vector2(26, 5), Vector2(24, -10), Vector2(46, 5)]), Look.paper))
+	var message := Look.hbox()
+	_hint_icon = Look.icon("icons/heart", 32)
+	message.add_child(_hint_icon)
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_text = Look.label("", "small", Look.ink, true)
 	_hint_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_text.custom_minimum_size.x = minf(418, free_rect.size.x - 30)
+	_hint_text.custom_minimum_size.x = minf(342, free_rect.size.x - 72)
 	_hint_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint.add_child(_hint_text)
+	message.add_child(_hint_text)
+	_hint.add_child(message)
 	_hint.visible = false
 	_root.add_child(_hint)
 
@@ -586,6 +604,100 @@ func _paint_bulk() -> void:
 			Look.paint(b, Color("59405a") if amount == selected else Look.paper, 30, 4)
 
 
+func refresh_daily() -> void:
+	if sheet_open and tab in ["stats", "menu", "daily"]:
+		rebuild_list()
+
+
+func _daily_link() -> void:
+	var status := "Gift earned" if _st.daily_hearts > 0 else "%d / %d" % [_st.daily_done(), Data.DAILY_NEEDED]
+	var b := Look.button("Daily Wishes    ·    " + status, Look.tint(Data.BUTTER), _pick_tab.bind("daily"))
+	b.icon = preload("res://art/icons/star.svg")
+	b.expand_icon = true
+	b.add_theme_constant_override("icon_max_width", 36)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	_list.add_child(b)
+
+
+func _fill_daily() -> void:
+	var short := _sheet_rect.size.y < 600
+	var summary := Look.hbox(12)
+	summary.add_child(Look.icon("fx/gift", 34 if short else 54))
+	var message := "Choose any two for a gift of hearts."
+	if _st.daily_hearts > 0:
+		message = "You earned %s hearts today!" % Num.short(_st.daily_hearts)
+	var label := Look.wrapped(message, "body", Look.ink)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	summary.add_child(label)
+	_list.add_child(summary)
+	for key in _st.daily_wishes():
+		var row := Data.find(Data.DAILY_WISHES, key)
+		var count: int = _st.daily_progress[key]
+		var done: bool = count >= row.goal
+		var card := Look.card(Look.tint(Data.MINT) if done else Look.paper, 24, 3 if short else 14, 0)
+		var line := Look.hbox(12)
+		card.add_child(line)
+		line.add_child(Look.icon(row.art, 46 if short else 52))
+		var words := Look.vbox(6)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		words.add_child(Look.wrapped(row.text, "small" if short else "body", Look.ink))
+		var progress := Look.bar(Data.MINT_DEEP, 10)
+		progress.value = float(count) / row.goal
+		progress.accessibility_name = "%d of %d" % [count, row.goal]
+		words.add_child(progress)
+		line.add_child(words)
+		if done:
+			line.add_child(Look.icon("icons/star", 40))
+		else:
+			var b := Look.button("%d/%d   ›" % [count, row.goal], Look.tint(Data.BUTTER), _visit_wish.bind(row.action))
+			b.accessibility_name = "%s, %d of %d" % [row.text, count, row.goal]
+			b.custom_minimum_size.x = 110 if Look.compact else 94
+			if short:
+				b.custom_minimum_size.y = 66
+			b.mouse_filter = Control.MOUSE_FILTER_PASS
+			line.add_child(b)
+		_list.add_child(card)
+	var moon := Data.find(Data.HATS, "moon")
+	var note := "Grant two wishes on %d days. Skipping a day is fine." % moon.goal
+	var title := "%s  ·  %d/%d days" % [moon.name, mini(_st.wish_days, moon.goal), moon.goal]
+	if _st.hats.moon > 0:
+		title = "Moon Pillow unlocked"
+		note = "Try it on in Style. New wishes arrive tomorrow."
+	var preview := SkinPreview.new()
+	preview.skin = Data.find(Data.SKINS, _st.skin)
+	preview.hat = "moon"
+	preview.custom_minimum_size = Vector2(90, 90)
+	_list.add_child(_entry("", title, note, true, preview).get_parent())
+
+
+func _visit_wish(kind: String) -> void:
+	match kind:
+		"pet": close_sheet()
+		"snack": _pick_tab("snack")
+		"bubbles" when _wand.disabled: _pick_tab("play")
+		_: action.emit(kind, "", 1)
+
+
+func _personality() -> void:
+	_list.add_child(Look.label("Personality", "title", Look.ink, true))
+	var traits := _st.personality()
+	if traits.is_empty():
+		_list.add_child(_entry("icons/heart", "Getting to know you", "My personality grows as we spend time together.", true).get_parent())
+		return
+	for kind in traits:
+		var row: Array = PERSONALITY[kind]
+		var note: String = row[2]
+		var art: String = row[1]
+		if kind == "foodie":
+			var favorite := _st.favorite_snack()
+			if favorite != "":
+				art = "snacks/" + favorite
+				note = "My favorite snack is %s!" % Data.snack(favorite).name
+		_list.add_child(_entry(art, row[0], note, true).get_parent())
+
+
 ## A landscape illustration with live instructions and a large tap target.
 func _activity_card(title: String, art: String, color: Color, note: String, press: Callable, scene := "") -> Button:
 	var b := Look.button("", Look.tint(color), press)
@@ -679,12 +791,18 @@ func _fill_list() -> void:
 	_context.visible = _bulk_line.visible or tab in ["play", "care"]
 	_snack_space.visible = tab == "snack"
 	_paint_bulk()
+	if tab in ["menu", "stats"] and _st.daily_day > 0:
+		_daily_link()
 	match tab:
+		"daily":
+			_fill_daily()
+			return
 		"stats":
 			var card := Look.card(Look.paper, 24, 22)
 			_list.add_child(card)
 			_details.reparent(card, false)
 			_details.show()
+			_personality()
 			_activity_card("Care", "icons/bath", ACCENTS.care, "Baths and upgrades", _pick_tab.bind("care"))
 			return
 		"menu":
@@ -694,7 +812,7 @@ func _fill_list() -> void:
 			grid.add_theme_constant_override("v_separation", 14)
 			grid.mouse_filter = Control.MOUSE_FILTER_PASS
 			_list.add_child(grid)
-			_menu_tile(grid, "My Snek", "icons/heart", "Growth & needs", ACCENTS.snack, _pick_tab.bind("stats"))
+			_menu_tile(grid, "My Snek", "icons/heart", "Traits & needs", ACCENTS.snack, _pick_tab.bind("stats"))
 			_menu_tile(grid, "Journal", "icons/book", "Collections & badges", ACCENTS.decor, open_journal)
 			_menu_tile(grid, "Settings", "icons/gear", "Sound, name & saves", ACCENTS.shed, _open.bind("settings"))
 			_menu_tile(grid, "Light mode" if Prefs.dark else "Dark mode", "decor/lantern", "Change colors", ACCENTS.play, _toggle_dark)
@@ -1015,6 +1133,9 @@ func _process(delta: float) -> void:
 	_tick -= delta
 	if _tick <= 0.0:
 		refresh()
+	if _hint.visible and not _arranging:
+		_hint_left = maxf(0, _hint_left - delta)
+		_hint.modulate.a = minf(1, _hint_left * 3) if not Prefs.calm else 1.0
 	_float(_hint, free_rect.end.y - 14.0, 1.0)
 	_float(_frenzy, free_rect.end.y - (70.0 if _hint.visible else 14.0), 1.0)
 	_next_toast()
@@ -1114,19 +1235,33 @@ func _refresh_shed() -> void:
 func _refresh_hint() -> void:
 	var touch := DisplayServer.is_touchscreen_available()
 	var text := ""
+	var art := "icons/heart"
 	if _arranging:
 		text = "Drag a piece to move it" if _arrange_hint and not _st.home_pieces().is_empty() else ""
-	elif _st.sheds == 0:
-		if _st.pets < 5:
-			text = ("Tap or stroke %s to give pets" if touch else "Click or stroke %s to give pets") % _st.name
-		elif _st.snacks_eaten == 0 and _feeding.snacks.is_empty():
-			text = ("Buy %s a Strawberry" if _st.hearts >= 10.0 else "Pet %s for a few more hearts") % _st.name
-		elif _st.snacks_eaten > 0 and _st.stat("decor") == 0.0:
-			text = "Home items earn hearts on their own"
-		elif _st.snacks_eaten > 0 and _st.level < 3:
-			text = "Snacks help %s grow" % _st.name
-	_hint.visible = text != "" and _activity == "" and not sheet_open
-	_hint_text.text = text
+		art = "icons/move"
+	elif _st.sheds == 0 and _st.best_level < 3:
+		if _st.snacks_eaten == 0 and _feeding.snacks.is_empty():
+			if _st.can_buy_snack("berry"):
+				text = "Open Feed and pick a Strawberry!"
+				art = "snacks/berry"
+			elif _st.pets == 0:
+				text = "Hi! Tap or stroke me for hearts." if touch else "Hi! Click or stroke me for hearts."
+			else:
+				text = "Keep petting me for a Strawberry!"
+		elif _st.snacks_eaten == 1:
+			text = "Yum! Snacks help me grow."
+			art = "snacks/berry"
+		elif _st.snacks_eaten > 1 and _st.stat("decor") == 0.0:
+			text = "Things in Home earn hearts for us!"
+			art = "decor/house"
+	if text != _hint_message:
+		_hint_message = text
+		_hint_left = 7.0
+		_hint.modulate.a = 1.0
+	_hint.visible = text != "" and _hint_left > 0 and _activity == "" and not sheet_open and not modal_open()
+	if _hint_text.text != text:
+		_hint_text.text = text
+		_hint_icon.texture = load("res://art/%s.svg" % art)
 
 
 func punch_level() -> void:
@@ -1368,13 +1503,18 @@ func _fill_welcome(body: VBoxContainer) -> void:
 
 func _fill_journal(body: VBoxContainer) -> void:
 	var tabs := Look.hbox(6)
-	for page: Array in [["snacks", "Snacks"], ["critters", "Critters"], ["badges", "Badges"]]:
+	for page: Array in [["snacks", "Snacks"], ["critters", "Critters"], ["badges", "Badges"], ["stories", "Stories"]]:
 		var b := Look.button(page[1], ACCENTS.decor if page[0] == _journal_tab else Look.paper, open_journal.bind(page[0]))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", Look.size("small"))
 		tabs.add_child(b)
 	body.add_child(tabs)
 	var bonus := (_st.collection_mult() - 1.0) * 100.0
-	body.add_child(Look.wrapped("Collection bonus   +%d%% hearts" % roundi(bonus), "body"))
+	if _journal_tab == "stories":
+		var known := Data.STORIES.size() - _st.stories.values().count(0)
+		body.add_child(Look.wrapped("Garden stories   %d / %d" % [known, Data.STORIES.size()], "body"))
+	else:
+		body.add_child(Look.wrapped("Collection bonus   +%d%% hearts" % roundi(bonus), "body"))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1384,6 +1524,16 @@ func _fill_journal(body: VBoxContainer) -> void:
 	list.mouse_filter = Control.MOUSE_FILTER_PASS
 	scroll.add_child(list)
 	match _journal_tab:
+		"stories":
+			for discovered in [true, false]:
+				for story in Data.STORIES:
+					var count: int = _st.stories[story.key]
+					if (count > 0) != discovered:
+						continue
+					var entry := _entry(story.art, story.title if discovered else "???", story.text if discovered else story.hint, discovered)
+					if count > 1:
+						entry.add_child(Look.label("×%d" % count, "small", Look.plum, true))
+					list.add_child(entry.get_parent())
 		"snacks":
 			for s in Data.SNACKS:
 				var n: int = _st.eaten[s.key]
@@ -1412,11 +1562,11 @@ func _fill_journal(body: VBoxContainer) -> void:
 				list.add_child(entry.get_parent())
 
 
-func _entry(art: String, name_text: String, note: String, known: bool) -> HBoxContainer:
+func _entry(art: String, name_text: String, note: String, known: bool, preview: Control = null) -> HBoxContainer:
 	var card := Look.card(Look.paper if known else Look.inset, 24, 14, 0)
 	var line := Look.hbox(10)
 	card.add_child(line)
-	var i := Look.icon(art, 62)
+	var i := preview if preview else Look.icon(art, 62)
 	if not known:
 		i.modulate = Color(0.45, 0.38, 0.48, 0.32)
 	line.add_child(i)

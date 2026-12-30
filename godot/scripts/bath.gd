@@ -149,7 +149,7 @@ func _animate(delta: float) -> void:
 			var wave := sin(_clock * 3.0 - i * 0.35)
 			pose[i].x += wave * (2.5 + _happy * 7.0)
 			pose[i].y += cos(_clock * 2.5 + i * 0.36) * 2.0
-	_snek.bath_pose(pose, _pointer if dragging else Vector2(330, 300), _happy > 0.0, delta)
+	_snek.close_up_pose(pose, _pointer if dragging else Vector2(330, 300), _happy > 0.0, delta)
 
 
 func _draw() -> void:

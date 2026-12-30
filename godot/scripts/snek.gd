@@ -4,6 +4,8 @@ extends Node2D
 ## Behaviour is ported from snekfeed/snek.py. The body is a MultiMesh of overlapping discs
 ## shaded as one continuous tube by shaders/snek_body.gdshader; SnekFace draws the head.
 
+signal expressed(kind: String)
+
 const MAX_DISCS := 1400
 const OUTLINE := 2.4
 
@@ -23,6 +25,12 @@ var curiosity := Vector2.INF  ## a butterfly or critter worth watching
 var following := false
 var bathing := false
 var toy := Vector2.INF  ## something to chase and bump, like a bubble
+
+var whim := ""  ## a brief detour followed by an expression
+var _approaching := false
+var _must_arrive := false
+var _whim_time := 0.0
+var _interest := Vector2.INF
 
 var _trail: PackedVector2Array = []
 var _state_t := 1.5
@@ -57,6 +65,15 @@ var _tail_size := 2.1
 var _pose := SnekFace.Pose.new()
 var _material := ShaderMaterial.new()
 var _buffer := PackedFloat32Array()
+var _sampled := PackedVector2Array()
+var _sample_radius := 0.0
+var _points := PackedVector2Array()
+var _angles := PackedFloat32Array()
+var _widths := PackedFloat64Array()
+var _offsets := PackedFloat64Array()
+var _dists := PackedFloat32Array()
+var _radii := PackedFloat32Array()
+var _pixel_body := false
 
 
 static func target_length(at_level: int) -> int:
@@ -113,6 +130,7 @@ static func _taper(u: float) -> float:
 
 
 func reset(at_level: int) -> void:
+	end_whim()
 	level = at_level
 	radius = body_radius(level)
 	heading = -0.3
@@ -154,6 +172,8 @@ func set_area(rect: Rect2, reshaped := true) -> void:
 	area = rect
 	if segments.is_empty() or old == rect:
 		return
+	if reshaped:
+		end_whim()
 	var move := func(p: Vector2) -> Vector2:
 		return rect.position + (p - old.position) / old.size * rect.size if reshaped else p.clamp(rect.position, rect.end)
 	for i in segments.size():
@@ -251,6 +271,7 @@ func booped() -> void:
 
 
 func petted() -> void:
+	end_whim()
 	_happy = 0.9
 	_squash_v += 3.4
 	if state == Mood.SLEEP:
@@ -274,6 +295,61 @@ func swallow() -> void:
 
 
 # --- behaviour --------------------------------------------------------------------------
+
+
+func can_start_whim() -> bool:
+	return state in [Mood.IDLE, Mood.WANDER] and not _sleepy and _sneeze <= 0 and _happy <= 0 and _love <= 0
+
+
+func start_whim(kind: String, at := Vector2.INF, must_arrive := false) -> void:
+	_go_idle(0.5)
+	whim = kind
+	_interest = at
+	_approaching = true
+	_whim_time = 4.0
+	_must_arrive = must_arrive
+	if must_arrive:
+		_whim_time += head().distance_to(at) / 52.0
+
+
+func end_whim() -> void:
+	whim = ""
+	_interest = Vector2.INF
+	_approaching = false
+
+
+func _act_whim(dt: float) -> void:
+	_whim_time -= dt
+	if _approaching and _interest.is_finite():
+		if whim == "playful":
+			_interest = segments[-1]
+		elif whim == "curious" and curiosity.is_finite():
+			_interest = curiosity
+		elif whim == "cuddly" and area.has_point(pointer):
+			_interest = pointer
+		var bounds := roam()
+		var goal := _interest.clamp(bounds.position, bounds.end)
+		var gap := head().distance_to(goal)
+		var nearby := whim in ["curious", "sleepyhead"] or (_must_arrive and whim != "splash")
+		var stop := head_radius() * (1.45 if nearby else 0.55)
+		if gap > stop and _whim_time <= 0 and _must_arrive:
+			end_whim()
+			return
+		if gap > stop and _whim_time > 0:
+			var speed := 135.0 if whim in ["playful", "mischievous"] else 82.0
+			if Prefs.calm:
+				speed = 62.0
+			_slither(goal, dt, speed * clampf(gap / 70, 0.45, 1.0), 5.0)
+			return
+	if _approaching:
+		_approaching = false
+		_whim_time = 3.2 if whim in ["sleepyhead", "sunbeam"] else 1.7
+		if not Prefs.calm:
+			_squash_v += 4.0
+		expressed.emit(whim)
+	elif _whim_time <= 0.0:
+		end_whim()
+		_go_idle(0.6)
 
 
 ## `foods` maps snack ids to garden positions. Feeding owns claims and the meal clock.
@@ -301,7 +377,7 @@ func advance(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -
 
 func _watch(dt: float) -> void:
 	var want := Vector2.from_angle(heading)
-	for p: Vector2 in [toy, curiosity, pointer]:
+	for p: Vector2 in [toy, _interest, curiosity, pointer]:
 		if p.is_finite() and head().distance_to(p) < 280.0 and head().distance_to(p) > 1.0:
 			want = head().direction_to(p)
 			break
@@ -338,6 +414,9 @@ func _act(dt: float, feeding: Feeding, foods: Dictionary, tummy_full: bool) -> v
 		_slither(toy, dt, 120.0, 4.0)
 		return
 	_near_food = state == Mood.SEEK and foods.has(_food) and head().distance_to(foods[_food]) < 130.0
+	if whim != "" and state == Mood.IDLE:
+		_act_whim(dt)
+		return
 	match state:
 		Mood.SEEK:
 			if not feeding.snacks.has(_food) or not foods.has(_food):
@@ -457,7 +536,7 @@ func _blink_and_tongue(dt: float) -> void:
 
 ## A tiny sneeze, when there is nothing better to do. Returns whether Snek could.
 func sneeze() -> bool:
-	if state not in [Mood.IDLE, Mood.WANDER] or _yawn > 0.0:
+	if whim != "" or state not in [Mood.IDLE, Mood.WANDER] or _yawn > 0.0:
 		return false
 	_sneeze = 0.75
 	return true
@@ -473,15 +552,18 @@ func wants_zzz() -> bool:
 # --- drawing ----------------------------------------------------------------------------
 
 
-func _render() -> void:
+## Resting, blinking and chewing change the surface but not the spine.
+## Keep the unsnapped samples so switching skins never rounds the original path.
+func _sample_spine() -> void:
+	_sampled = segments.duplicate()
+	_sample_radius = radius
+	_points.clear()
+	_angles.clear()
+	_widths.clear()
+	_offsets.clear()
+	_dists.clear()
 	var n := segments.size()
-	# Smooth samples from tail to head: position, tailward angle, radius, distance from head.
-	var pts: PackedVector2Array = []
-	var angles: PackedFloat32Array = []
-	var radii: PackedFloat32Array = []
-	var dists: PackedFloat32Array = []
 	var gap := _gap()
-	var breath := 1.0 + 0.025 * sin(_t * 2.0)
 	for i in range(n - 2, -1, -1):
 		var a := segments[i + 1]
 		var b := segments[i]
@@ -492,38 +574,53 @@ func _render() -> void:
 		for s in steps:
 			var k := float(s) / steps
 			var at := i + 1.0 - k
-			var r := radius * _taper(at / maxf(1.0, n - 1.0)) * breath
-			for bulge in _bulges:
-				r *= 1.0 + 0.38 * exp(-(at - bulge) * (at - bulge) / 3.0)
-			var p := a.cubic_interpolate(b, before, after, k)
-			pts.append(p)
-			radii.append(r)
-			dists.append(at * gap)
-	# Paint each outline disc a body-width ahead of the fills. Fills then cover the outline
-	# inside the body, but the rim survives where Snek crosses over itself.
+			_points.append(a.cubic_interpolate(b, before, after, k))
+			_widths.append(radius * _taper(at / maxf(1.0, n - 1.0)))
+			_offsets.append(at)
+			_dists.append(at * gap)
+	var count := _points.size()
+	for i in count:
+		_angles.append(_points[mini(i + 1, count - 1)].angle_to_point(_points[maxi(i - 1, 0)]))
+	_radii.resize(count)
+
+
+func _render() -> void:
+	var n := segments.size()
+	if _sample_radius != radius or _sampled != segments:
+		_sample_spine()
+		_shadow.points = segments
+	var pts := _points
 	var count := pts.size()
-	for i in count:  # from the neighbours on both sides, so the shine bends smoothly
-		angles.append(pts[mini(i + 1, count - 1)].angle_to_point(pts[maxi(i - 1, 0)]))
+	var breath := 1.0 + 0.025 * sin(_t * 2.0)
+	for i in count:
+		var r := _widths[i] * breath
+		for bulge in _bulges:
+			var delta := _offsets[i] - bulge
+			r *= 1.0 + 0.38 * exp(-delta * delta / 3.0)
+		_radii[i] = r
+	_pixel_body = is_retro()
 	var cell := 0.0
 	var line := OUTLINE
-	if is_retro():
+	if _pixel_body:
+		pts = _points.duplicate()
 		cell = SnekFace.pixel_size(head_radius())
 		line = cell
 		for i in count:
-			var girth := maxf(2.0, roundf(radii[i] / cell))
-			radii[i] = girth * cell
+			var girth := maxf(2.0, roundf(_radii[i] / cell))
+			_radii[i] = girth * cell
 			pts[i] = (pts[i] / cell).round() * cell
 	_material.set_shader_parameter("cell", cell)
+	# Offset outlines so the rim survives where the body crosses itself.
 	var lag := radius * breath + line
 	var slot := 0
 	var fill := 0
 	for s in count:
-		slot = _disc(slot, pts[s], angles[s], radii[s] + line, dists[s], 1.0)
-		while fill < s and dists[fill] - dists[s] >= lag:
-			slot = _disc(slot, pts[fill], angles[fill], radii[fill], dists[fill], 0.0)
+		slot = _disc(slot, pts[s], _angles[s], _radii[s] + line, _dists[s], 1.0)
+		while fill < s and _dists[fill] - _dists[s] >= lag:
+			slot = _disc(slot, pts[fill], _angles[fill], _radii[fill], _dists[fill], 0.0)
 			fill += 1
 	while fill < count:
-		slot = _disc(slot, pts[fill], angles[fill], radii[fill], dists[fill], 0.0)
+		slot = _disc(slot, pts[fill], _angles[fill], _radii[fill], _dists[fill], 0.0)
 		fill += 1
 	_body.multimesh.buffer = _buffer
 	_body.multimesh.visible_instance_count = slot
@@ -534,9 +631,9 @@ func _render() -> void:
 		_tail.position = segments[-1]
 		_tail.rotation = segments[mini(2, n - 1) * -1].angle_to_point(segments[-1]) + (0.0 if Prefs.calm else sin(_t * 3.0) * 0.16)
 		_tail.scale = Vector2.ONE * radius * _tail_size / _tail.texture.get_width()
-	_shadow.position = Vector2(4, radius * 0.62)
+	# A close-up magnifies the body, but a scaled-up shadow would lift the tail off the lawn.
+	_shadow.position = Vector2(4, minf(radius * 0.62, 17.0))
 	_shadow.width = radius * 2.0
-	_shadow.points = segments
 	_head.queue_redraw()
 
 
@@ -544,7 +641,7 @@ func _disc(slot: int, p: Vector2, angle: float, r: float, dist: float, outline: 
 	if slot >= MAX_DISCS:
 		return slot
 	var o := slot * 12
-	var turn := 0.0 if is_retro() else angle  # pixels never rotate
+	var turn := 0.0 if _pixel_body else angle  # pixels never rotate
 	var c := cos(turn) * r
 	var s := sin(turn) * r
 	_buffer[o] = c
@@ -602,11 +699,37 @@ func _draw_head() -> void:
 		_pose.mouth_open = 0.85
 	elif toy.is_finite():
 		_pose.mouth = "smile"
+	elif whim != "":
+		_pose.mouth = "smile"
+		if not _approaching:
+			match whim:
+				"cuddly", "welcome": _pose.eyes = "love"
+				"raindrops", "tickle":
+					_pose.eyes = "squint"
+					_pose.mouth = "blep"
+				"splash", "duet":
+					_pose.eyes = "happy"
+					_pose.mouth = "open"
+					_pose.mouth_open = 0.55 + 0.3 * sin(_whim_time * 10.0)
+				"foodie":
+					_pose.eyes = "star"
+					_pose.mouth = "blep" if _whim_time < 0.65 else "smile"
+				"curious", "firelight", "petals": _pose.eyes = "star"
+				"sleepyhead", "sunbeam":
+					_pose.eyes = "sleep"
+					_pose.mouth = "tiny"
+				"mischievous":
+					_pose.eyes = "squint"
+					_pose.mouth = "blep"
+				_: _pose.eyes = "happy"
+			if not Prefs.calm and whim not in ["sleepyhead", "sunbeam"]:
+				_pose.lean.x = sin(_whim_time * 5.0) * 0.85
 	SnekFace.draw(_head, _skin, hat, face(), head_radius(), _pose)
 
 
-## The bath close-up uses the same body, skin, expressions and hat as the roaming Snek.
-func bath_pose(points: PackedVector2Array, hand: Vector2, happy: bool, delta: float) -> void:
+## The title and bath close-ups use the same body, skin, expressions and hat as the roaming Snek.
+func close_up_pose(points: PackedVector2Array, hand: Vector2, happy: bool, delta: float) -> void:
+	_shadow.antialiased = true
 	segments = points
 	_t += delta
 	_happy = 1.0 if happy else 0.0

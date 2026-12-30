@@ -24,6 +24,11 @@ var _butterfly_t := randf_range(Data.BUTTERFLY_MIN_GAP * 0.5, Data.BUTTERFLY_MAX
 var _critter_t := randf_range(25.0, 50.0)
 var _wish_t := 20.0
 var _rain_t := randf_range(Data.RAIN_FIRST_MIN, Data.RAIN_FIRST_MAX)
+var _life := GardenLife.new()
+var _whim_t := 8.0
+var _previous_whim := ""
+var _last_touch := Vector2.INF
+var _pet_memory_t := 0.0
 var _sneeze_t := 45.0
 var _tasty_rest := 0.0
 var bubble_rest := 0.0  ## seconds until the bubble wand is full again
@@ -47,6 +52,7 @@ func _ready() -> void:
 	garden.add_child(care)
 	add_child(ui)
 	_build_thought()
+	garden.snek.expressed.connect(_expressed)
 	garden.fx.font = Look.bold if Look.bold else _load_font()
 	ui.action.connect(_on_action)
 	ui.import_requested.connect(_import)
@@ -77,11 +83,18 @@ func _load_font() -> Font:
 ## Returns whether the save had rewards waiting, which it now holds.
 func _adopt(st: GameState) -> bool:
 	state = st
+	_life = GardenLife.new()
+	_whim_t = 8.0
+	_previous_whim = ""
+	_last_touch = Vector2.INF
+	_pet_memory_t = 0.0
 	state.pet_care = true
 	bubble_rest = state.wand_rest(Time.get_unix_time_from_system())
 	var caught_up := state.claim_hats().size() + state.check_achievements().size() > 0
 	feeding = Feeding.new(state)
 	ui.bind(state, feeding)
+	if _new_day():
+		caught_up = true
 	garden.snek.set_level(state.level)
 	garden.snek.set_skin(state.skin)
 	garden.snek.set_hat(state.hat)
@@ -107,6 +120,8 @@ func _report_recovery() -> void:
 
 
 func _welcome(away: float, earned: float) -> void:
+	if away > WELCOME_MIN_AWAY:
+		_life.returning = true
 	if away > WELCOME_MIN_AWAY and earned >= 1.0:
 		ui.show_welcome(away, earned)
 
@@ -133,6 +148,7 @@ func _fit() -> void:
 	if Vector4(view.x, view.y, safe.x + safe.y * 7.0, safe.z + safe.w * 7.0) == _shape:
 		return
 	garden.trail.drawing = false
+	_last_touch = Vector2.INF
 	_shape = Vector4(view.x, view.y, safe.x + safe.y * 7.0, safe.z + safe.w * 7.0)
 	window.content_scale_size = Vector2i(view)
 	ui.build(view, safe, compact)
@@ -184,6 +200,7 @@ func _process(delta: float) -> void:
 		if snek.toy.is_finite() and snek.head().distance_to(snek.toy) <= 23.0:
 			_light_firefly(snek.toy)
 	snek.bathing = care.bathing
+	_whims(dt)
 	snek.advance(dt, feeding, {} if garden.scenery.visible else garden.food_positions(), state.tummy > Data.TUMMY_MAX * 0.85)
 	if garden.bubbles.running and not garden.bubbles.paused:
 		garden.bubbles.touch(snek.face(), snek.head_radius() * 0.8, true)
@@ -208,6 +225,36 @@ func _process(delta: float) -> void:
 	if snek.trail() != "" and randf() < dt * 3.5:
 		garden.fx.trail(snek.trail(), snek.segments[randi() % snek.segments.size()] + Vector2(randf_range(-1, 1), randf_range(-1, 0.4)) * snek.radius)
 
+	_visitors(dt)
+
+	_rain_t -= dt
+	if _rain_t <= 0.0:
+		_rain()
+
+	_wish_t -= dt
+	if _wish_t <= 0.0:
+		_wish_t = randf_range(Data.WISH_MIN_GAP, Data.WISH_MAX_GAP) * 1.6
+		state.make_wish(randf())
+	snek.night = not garden.scenery.visible and garden.night() > 0.5
+	if state.mood > 80.0 and snek.whim == "" and snek.state in [Snek.Mood.IDLE, Snek.Mood.WANDER] and randf() < dt * 0.16:
+		garden.fx.hum(snek.face() + Vector2(0.9, -1.1) * snek.head_radius())
+
+	_save_t -= dt
+	if _save_t <= 0.0:
+		_check_badges()
+		_new_day()
+		_offer_gift()
+		_save()
+
+
+func _visitors(dt: float) -> void:
+	var paused := garden.scenery.visible or garden.arranger.active or ui.modal_open() or ui.sheet_open
+	if garden.critter:
+		garden.critter.set_process(not paused)
+	if garden.butterfly:
+		garden.butterfly.set_process(not paused)
+	if paused:
+		return
 	_butterfly_t -= dt
 	if _butterfly_t <= 0.0:
 		_butterfly_t = randf_range(Data.BUTTERFLY_MIN_GAP, Data.BUTTERFLY_MAX_GAP)
@@ -219,23 +266,101 @@ func _process(delta: float) -> void:
 		if visitor != "":
 			garden.invite(visitor)
 
-	_rain_t -= dt
-	if _rain_t <= 0.0:
-		_rain()
 
-	_wish_t -= dt
-	if _wish_t <= 0.0:
-		_wish_t = randf_range(Data.WISH_MIN_GAP, Data.WISH_MAX_GAP) * 1.6
-		state.make_wish(randf())
-	snek.night = not garden.scenery.visible and garden.night() > 0.5
-	if state.mood > 80.0 and snek.state in [Snek.Mood.IDLE, Snek.Mood.WANDER] and randf() < dt * 0.16:
-		garden.fx.hum(snek.face() + Vector2(0.9, -1.1) * snek.head_radius())
+## Only borrow quiet moments. A pending order counts even before it lands.
+func _whims(dt: float) -> void:
+	var snek := garden.snek
+	_pet_memory_t = maxf(0, _pet_memory_t - dt)
+	if garden.scenery.visible or garden.arranger.active or ui.sheet_open or ui.modal_open() \
+			or not feeding.snacks.is_empty() or _stroking:
+		snek.end_whim()
+		return
+	if snek.whim in state.stories and not _life.valid(snek.whim, garden):
+		snek.end_whim()
+	if snek.whim != "" or not snek.can_start_whim():
+		return
+	var moment := _life.notice(garden)
+	if moment != "":
+		_life.begin(moment, garden)
+		_whim_t = randf_range(12.0, 20.0)
+		return
+	_whim_t -= dt
+	if _whim_t > 0:
+		return
+	_whim_t = randf_range(16.0, 32.0)
+	var traits := state.personality()
+	if randf() < 0.5 and _life.visit(garden, state, traits):
+		_previous_whim = snek.whim
+		return
+	traits.erase(_previous_whim)
+	# Even a new Snek has little surprises. Let learned habits come up more often.
+	var choices: Array[String] = ["hello", "playful", "mischievous"]
+	if snek.curiosity.is_finite() or not garden.pieces.is_empty():
+		choices.append("curious")
+	if snek.night:
+		choices.append("sleepyhead")
+	choices.erase(_previous_whim)
+	if not traits.is_empty() and randf() < 0.8:
+		choices = traits
+	_indulge(choices.pick_random())
+	_previous_whim = snek.whim
 
-	_save_t -= dt
-	if _save_t <= 0.0:
-		_check_badges()
-		_offer_gift()
-		_save()
+
+func _indulge(kind: String) -> void:
+	var snek := garden.snek
+	var target := Vector2.INF
+	match kind:
+		"cuddly":
+			target = snek.pointer if garden.area.has_point(snek.pointer) else _last_touch
+		"playful":
+			target = snek.segments[-1]
+		"mischievous":
+			var side := Vector2.from_angle(snek.heading + PI / 2) * 105
+			target = snek.head() + side
+			if not snek.roam().has_point(target):
+				target = snek.head() - side
+		"curious", "sleepyhead":
+			if kind == "curious" and snek.curiosity.is_finite():
+				target = snek.curiosity
+			else:
+				var spots: Array = garden.pieces.values()
+				if kind == "sleepyhead":
+					var rocks := garden.shown("rock")
+					if not rocks.is_empty():
+						spots = rocks
+				var nearest := INF
+				for piece: Node2D in spots:
+					var distance := piece.position.distance_to(snek.head())
+					if distance < nearest:
+						target = piece.position
+						nearest = distance
+		"foodie":
+			if state.wish != "" or state.favorite_snack() == "":
+				kind = "hello"
+	snek.start_whim(kind, target)
+
+
+func _expressed(kind: String) -> void:
+	if kind in state.stories:
+		if not _life.valid(kind, garden):
+			return
+		_life.respond(kind, garden)
+		state.stories[kind] += 1
+		if state.stories[kind] == 1:
+			var story := Data.find(Data.STORIES, kind)
+			ui.toast("New journal story: " + story.title, Data.MINT, "icons/book")
+			_save()
+		return
+	var snek := garden.snek
+	var at := snek.face() + Vector2(0.8, -0.9) * snek.head_radius()
+	if Prefs.calm:
+		return
+	match kind:
+		"sleepyhead": garden.fx.zzz(at)
+		"cuddly": garden.fx.hearts(at, 3)
+		"mischievous", "playful": garden.fx.hum(at)
+		"curious": garden.fx.sparkles(at, 5, Data.BUTTER, 16)
+		"hello": garden.fx.hearts(at, 1)
 
 
 func _rain() -> void:
@@ -259,6 +384,35 @@ func _rain_over() -> void:
 		Sfx.play("chime")
 
 
+func _new_day() -> bool:
+	if not state.start_daily(GameState.today()):
+		return false
+	ui.toast("New daily wishes in My Snek!", Data.BUTTER, "icons/star")
+	ui.refresh_daily()
+	return true
+
+
+func _daily(key: String) -> void:
+	_new_day()
+	if not state.advance_daily(key):
+		# A snack can finish while the wish list is open.
+		if key == "snacks" and ui.tab == "daily":
+			ui.refresh_daily()
+		return
+	var done := state.daily_done()
+	if done == Data.DAILY_NEEDED:
+		garden.snek.adore()
+		if not Prefs.calm:
+			garden.fx.sparkles(garden.snek.face(), 14, Data.BUTTER, 56)
+		ui.toast("Wishes granted! +%s hearts" % Num.short(state.daily_hearts), Data.BUTTER, "fx/gift")
+		Sfx.play("chime")
+		_check_badges()
+	elif done == 1:
+		ui.toast("One wish granted! One more for a gift.", Data.BUTTER, "icons/star")
+	ui.refresh_daily()
+	_save()
+
+
 func _offer_gift() -> void:
 	if garden.gift == null and state.gift_ready(GameState.today()):
 		garden.show_gift()
@@ -272,6 +426,7 @@ func _notice_absence(now := -1.0) -> void:
 	var gap := now - _clock
 	_clock = now
 	if gap > ASLEEP_AFTER:
+		_new_day()
 		_welcome(gap, state.credit_away(gap))
 		_save()
 
@@ -426,7 +581,9 @@ func _stop_stroking() -> void:
 
 func _bathed() -> void:
 	state.bathe()
+	state.remember("sleepyhead")
 	_finish_play()
+	_daily("bath")
 	garden.snek.adore()
 	garden.fx.hearts(garden.snek.face(), 10)
 	ui.toast("Squeaky clean!", Data.SKY, "icons/bath")
@@ -552,6 +709,11 @@ func _boop(p: Vector2) -> void:
 
 func _pet(p: Vector2, sound := "pet") -> void:
 	var value := state.pet()
+	_last_touch = p
+	# A long stroke can award dozens of pets. Count one memory per few seconds.
+	if _pet_memory_t <= 0:
+		state.remember("mischievous" if sound == "boop" else "cuddly")
+		_pet_memory_t = 3.0
 	garden.snek.petted()
 	garden.fx.hearts(p - Vector2(0, 10), 3)
 	garden.fx.popup(p - Vector2(0, 30), "+" + Num.short(value))
@@ -561,6 +723,9 @@ func _pet(p: Vector2, sound := "pet") -> void:
 		Sfx.purring = true
 	_stroke_pets += 1
 	Prefs.buzz(12)
+	_daily("pets")
+	if sound == "boop":
+		_daily("boops")
 	if state.pets % 10 == 0:
 		_check_badges()
 
@@ -590,6 +755,9 @@ func _eaten(meal: Dictionary) -> void:
 		garden.fx.ring(at, Data.PINK, 100)
 		ui.toast("Just what %s wanted!" % state.name, Data.PINK, "snacks/" + meal.key)
 		Sfx.play("greet")
+	elif "foodie" in state.personality() and meal.key == state.favorite_snack():
+		snek.adore()
+	_daily("snacks")
 	if meal.levels > 0:
 		_level_up(meal.levels)
 	if state.needs_cleanup() and not care.mess.is_finite() and not care.bathing:
@@ -598,6 +766,7 @@ func _eaten(meal: Dictionary) -> void:
 
 
 func _level_up(levels: int) -> void:
+	_new_day()
 	var snek := garden.snek
 	snek.set_level(state.level)
 	snek.celebrate()
@@ -615,6 +784,7 @@ func _level_up(levels: int) -> void:
 func _catch_butterfly() -> void:
 	var at := garden.butterfly.position
 	garden.remove_butterfly()
+	state.remember("curious")
 	var reward := state.butterfly_reward(randf())
 	garden.fx.ring(at, Data.BUTTER, 90)
 	garden.fx.sparkles(at, 26, Data.BUTTER, 80)
@@ -667,6 +837,7 @@ func _open_gift() -> void:
 func _greet() -> void:
 	var c := garden.critter
 	var first: bool = state.critters[c.key] == 0
+	state.remember("curious")
 	var gift := state.greet_critter(c.key)
 	c.greet()
 	garden.fx.hearts(c.position - Vector2(0, 40), 6)
@@ -687,12 +858,15 @@ func _trail_point(p: Vector2) -> Vector2:
 func _light_firefly(at: Vector2) -> void:
 	var trail := garden.trail
 	var flower := trail.visit()
+	_daily("lights")
 	if flower.is_finite():
+		_daily("blooms")
 		garden.fx.sparkles(flower, 16, Data.BUTTER, 50)
 		garden.fx.ring(flower, Data.PINK, 70)
 		garden.snek.petted()
 		Prefs.buzz(14)
 		if trail.blooms == FireflyTrail.FLOWERS:
+			state.remember("playful")
 			for at_flower in trail.flowers:
 				garden.fx.hearts(at_flower, 4)
 	Sfx.play("pop", 0.9 + 0.04 * trail.visited)
@@ -733,6 +907,7 @@ func _bubble_time() -> bool:
 
 func _bubble_popped(at: Vector2, golden: bool, combo: int, by_snek: bool) -> void:
 	var value := state.pop_bubble(golden, combo)
+	_daily("bubbles")
 	Sfx.play("pop", garden.bubbles.pitch())
 	garden.fx.sparkles(at, 12 if golden else 4, Data.BUTTER if golden else Data.WHITE, 60)
 	garden.fx.hum(at)  # a note, not a number: this is a song, and Snek is the thing to look at
@@ -757,6 +932,7 @@ func _bubbles_done(count: int) -> void:
 	garden.sync_playfield()
 	ui.show_activity("")
 	if count > 0:
+		state.remember("playful")
 		var amount := state.finish_bubbles(count)
 		var at := garden.snek.face()
 		garden.snek.adore()
@@ -829,6 +1005,7 @@ func _on_action(kind: String, key: String, count: int) -> void:
 			for i in quantity:
 				feeding.buy(key)
 			if done:
+				state.remember("foodie")
 				Sfx.play("buy")
 			elif why == "cap":
 				ui.toast("That's plenty of snacks for now!")
@@ -1017,11 +1194,15 @@ func _build_thought() -> void:
 
 func _update_thought() -> void:
 	var craving := state.wish != ""
-	_thought.visible = not garden.scenery.visible and (craving or state.is_peckish()) and feeding.snacks.is_empty() and garden.snek.state != Snek.Mood.SLEEP
+	var dream := state.favorite_snack() if garden.snek.whim == "foodie" and not craving else ""
+	_thought.visible = not garden.scenery.visible and (craving or dream != "" or state.is_peckish()) and feeding.snacks.is_empty() and garden.snek.state != Snek.Mood.SLEEP
 	_thought_heart.visible = craving
 	if not _thought.visible:
 		return
-	var tex: Texture2D = load("res://art/snacks/%s.svg" % (state.wish if craving else state.best_snack()))
+	var snack := state.wish if craving else dream
+	if snack == "":
+		snack = state.best_snack()
+	var tex: Texture2D = load("res://art/snacks/%s.svg" % snack)
 	_thought_snack.texture = tex
 	_thought_snack.scale = Vector2.ONE * 32.0 / tex.get_width()
 	var side := garden.snek.head_radius() * 1.35

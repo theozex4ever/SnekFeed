@@ -6,10 +6,10 @@ extends RefCounted
 const SAVE_VERSION := 2
 const COUNTS: Array[String] = [
 	"level", "best_level", "scales", "scales_spent", "sheds", "pets", "snacks_eaten", "butterflies",
-	"visits", "gift_day", "bubbles", "best_combo",
+	"visits", "gift_day", "daily_day", "wish_days", "bubbles", "best_combo",
 ]
 const NUMBERS: Array[String] = [
-	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at", "wand_ready_at",
+	"hearts", "run_hearts", "lifetime_hearts", "xp", "tummy", "mood", "frenzy_left", "bowl_timer", "saved_at", "wand_ready_at", "daily_hearts",
 ]
 
 static var gift_codes := _read_gift_codes()  ## SHA-256 of a code -> the skin it opens
@@ -42,10 +42,16 @@ var gifts := {}  ## gift skin key -> 1 once its code was entered
 var places := {}  ## arranged home piece -> [x, y] from Plot, or [] while it is put away. Empty until the player arranges.
 var name := "Snek"
 var visits := 0  ## daily presents opened
+var stories := _zeroes(Data.STORIES)
+var daily_day := 0
+var daily_progress := _zeroes(Data.DAILY_WISHES)
+var daily_hearts := 0.0  ## today's reward, also the receipt for automatic collection
+var wish_days := 0  ## days with two wishes, never a streak
 var gift_day := 0  ## local day number of the last present
 var bubbles := 0  ## popped by the player or by Snek
 var best_combo := 0  ## longest bubble streak
 var wand_ready_at := 0.0  ## wall time when bubbles can fly again
+var habits := {cuddly = 0, foodie = 0, curious = 0, playful = 0, mischievous = 0, sleepyhead = 0}
 var wish := ""  ## snack Snek is craving; a passing whim, so it is not saved
 var pet_care := false  ## enabled by the experimental game, independent of legacy economy replays
 var meals_since_clean := 0
@@ -469,6 +475,52 @@ static func today(now := -1.0) -> int:
 	return int((now + Time.get_time_zone_from_system().bias * 60.0) / 86400.0)
 
 
+## The date fixes the choices across reloads and sheds. A clock rollback cannot
+## open a second set. Both the touch and trail options are always available.
+func start_daily(day: int) -> bool:
+	if best_level < Data.BUBBLE_UNLOCK or day <= daily_day:
+		return false
+	daily_day = day
+	daily_hearts = 0.0
+	daily_progress = _zeroes(Data.DAILY_WISHES)
+	return true
+
+
+func daily_wishes() -> Array[String]:
+	if daily_day == 0:
+		return []
+	return [
+		["pets", "boops"][daily_day % 2],
+		["blooms", "lights"][(daily_day / 2) % 2],
+		["snacks", "bubbles", "bath"][daily_day % 3],
+	]
+
+
+func daily_done() -> int:
+	var done := 0
+	for key in daily_wishes():
+		if daily_progress[key] >= Data.find(Data.DAILY_WISHES, key).goal:
+			done += 1
+	return done
+
+
+## Returns true only on the event that finishes an individual wish.
+func advance_daily(key: String) -> bool:
+	if key not in daily_wishes():
+		return false
+	var goal: int = Data.find(Data.DAILY_WISHES, key).goal
+	if daily_progress[key] >= goal:
+		return false
+	daily_progress[key] += 1
+	if daily_progress[key] < goal:
+		return false
+	if daily_done() == Data.DAILY_NEEDED and daily_hearts == 0:
+		daily_hearts = passive_rate(false) * Data.DAILY_SECONDS + pet_value() * Data.DAILY_PETS
+		earn(daily_hearts)
+		wish_days += 1
+	return true
+
+
 func gift_ready(day: int) -> bool:
 	return day > gift_day and best_level >= 2
 
@@ -508,6 +560,7 @@ func stat(name: String) -> float:
 		"butterflies": return butterflies
 		"sheds": return sheds
 		"visits": return visits
+		"wish_days": return wish_days
 		"bubbles": return bubbles
 		"best_combo": return best_combo
 		"hats": return _total(hats)
@@ -632,6 +685,36 @@ func shed() -> int:
 	return gain
 
 
+# --- personality -------------------------------------------------------------------------
+
+
+## Only shared experiences shift personality. Time away and shedding leave it alone.
+const HABIT_LIMIT := 16
+
+
+func remember(kind: String) -> void:
+	for key: String in habits:
+		habits[key] = clampi(habits[key] + (4 if key == kind else -1), 0, HABIT_LIMIT)
+
+
+func personality() -> Array[String]:
+	var traits: Array[String] = []
+	for key: String in habits:
+		if habits[key] >= 6:
+			traits.append(key)
+	traits.sort_custom(func(a: String, b: String) -> bool: return habits[a] > habits[b])
+	return traits.slice(0, 2)
+
+
+## After a shed, dream only about snacks the player can currently offer.
+func favorite_snack() -> String:
+	var favorite := ""
+	for key: String in eaten:
+		if eaten[key] > eaten.get(favorite, 0) and snack_unlocked(key):
+			favorite = key
+	return favorite
+
+
 # --- offline --------------------------------------------------------------------------------
 
 
@@ -664,7 +747,7 @@ func to_dict() -> Dictionary:
 
 
 static func _tables() -> Array[String]:
-	return ["decor", "care", "eaten", "critters", "hats", "achievements", "gifts"]
+	return ["decor", "care", "eaten", "critters", "hats", "achievements", "gifts", "habits", "daily_progress", "stories"]
 
 
 ## Decode a version 1 (Python) or 2 save. Returns {state} or {error, unsupported}.
@@ -699,6 +782,12 @@ static func from_dict(data: Variant, now := -1.0) -> Dictionary:
 				if not _is_count(data[key][item]):
 					return _bad("%s.%s must be a whole number" % [key, item])
 				target[item] = int(data[key][item])
+	for row in Data.DAILY_WISHES:
+		if st.daily_progress[row.key] > row.goal:
+			return _bad("daily wish progress out of range")
+	for score: int in st.habits.values():
+		if score > HABIT_LIMIT:
+			return _bad("habit out of range")
 	for field: String in ["meals_since_clean", "dirt"]:
 		var value: Variant = data.get(field, 0)
 		var limit := 3 if field == "meals_since_clean" else 100

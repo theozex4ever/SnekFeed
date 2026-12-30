@@ -102,6 +102,42 @@ const WISH_MOOD := 15.0
 const WISH_MIN_GAP := 35.0
 const WISH_MAX_GAP := 80.0
 
+# --- Garden memories -------------------------------------------------------------------
+
+const STORIES: Array[Dictionary] = [
+	{key = "welcome", title = "There you are!", art = "icons/heart", hint = "Come back after a little break.", text = "I saved up a whole wiggle for you."},
+	{key = "raindrops", title = "A sip of sky", art = "icons/rain", hint = "Watch the garden during a shower.", text = "Caught a raindrop on my tongue. Tastes like clouds."},
+	{key = "duet", title = "A tiny duet", art = "icons/song", hint = "Give a visitor a moment to settle in.", text = "I hummed a little tune. Somebody hummed back!"},
+	{key = "tickle", title = "Who tickled who?", art = "decor/fern", hint = "Leave a Tiny Fern out to explore.", text = "I poked a fern. It poked me right back."},
+	{key = "sunbeam", title = "Five more minutes", art = "decor/rock", hint = "Find a sunny spot by a Warm Rock.", text = "Just resting my chin. And my eyes. And my tail."},
+	{key = "firelight", title = "Little stars", art = "decor/mush", hint = "Leave a Glowshroom or Paper Lantern out at night.", text = "The stars came down to see me tonight."},
+	{key = "splash", title = "Bubble trouble", art = "decor/pond", hint = "Make room for a Little Pond.", text = "I blew a bubble at my reflection. We both got wet."},
+	{key = "petals", title = "Pink snow", art = "decor/tree", hint = "Grow a Blossom Tree.", text = "One little nudge and the whole tree snowed pink!"},
+]
+const SPOTS := {
+	fern = {key = "tickle", affinity = "mischievous"},
+	rock = {key = "sunbeam", affinity = "sleepyhead", night = false},
+	mush = {key = "firelight", affinity = "curious", night = true},
+	lantern = {key = "firelight", affinity = "curious", night = true},
+	pond = {key = "splash", affinity = "playful"},
+	tree = {key = "petals", affinity = "curious"},
+}
+
+# --- Daily wishes: one from each group, two are enough ---------------------------
+
+const DAILY_WISHES: Array[Dictionary] = [
+	{key = "pets", goal = 12, text = "Give me 12 pets", art = "icons/heart", action = "pet"},
+	{key = "boops", goal = 3, text = "Boop my nose 3 times", art = "icons/rub", action = "pet"},
+	{key = "blooms", goal = 3, text = "Open 3 flowers on Firefly Trail", art = "play/bloom", action = "trail"},
+	{key = "lights", goal = 12, text = "Lead me to 12 fireflies", art = "icons/firefly", action = "trail"},
+	{key = "snacks", goal = 2, text = "Share 2 snacks with me", art = "snacks/berry", action = "snack"},
+	{key = "bubbles", goal = 15, text = "Pop 15 bubbles together", art = "icons/bubbles", action = "bubbles"},
+	{key = "bath", goal = 1, text = "Give me a bubbly bath", art = "icons/bath", action = "bath"},
+]
+const DAILY_NEEDED := 2
+const DAILY_SECONDS := 60.0
+const DAILY_PETS := 12.0
+
 # --- Daily present: grows for a week of visits, in a row or not --------------------
 
 const GIFT_SECONDS := 150.0  # of idle income, per visit so far
@@ -189,13 +225,14 @@ const HATS: Array[Dictionary] = [
 	{key = "teacup", name = "Tea Time", stat = "visits", goal = 3},
 	{key = "beret", name = "Berry Beret", stat = "tasted", goal = 6},
 	{key = "star", name = "Shooting Star", stat = "bubbles", goal = 400},
+	{key = "moon", name = "Moon Pillow", stat = "wish_days", goal = 3},
 	{key = "nightcap", name = "Nightcap", stat = "sheds", goal = 2},
 ]
 
 ## What each `stat` counts, for the wardrobe: "12/50 snacks".
 const STAT_WORDS := {
 	pets = "pets", snacks = "snacks", bubbles = "bubbles", best_combo = "streak", butterflies = "butterflies",
-	best_level = "level", visits = "presents", critters_met = "critters", decor = "home items", tasted = "flavors", sheds = "sheds",
+	best_level = "level", visits = "presents", wish_days = "wish days", critters_met = "critters", decor = "home items", tasted = "flavors", sheds = "sheds",
 }
 
 # --- Bubble time: a short, calm game with nothing to lose ---------------------------------

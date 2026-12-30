@@ -8,7 +8,7 @@ extends Node2D
 
 const DAY_SECONDS := 480.0
 const GROW_SECONDS := 1.8
-const LOW := ["pebble", "rock"]  # Snek always slides over these
+const LOW := ["pebble", "rock", "fern", "mush"]  # Snek always slides over these
 const RAIN_TINT := Color(0.83, 0.88, 0.96)
 ## Tint through one day: [time, color]. The tint skips the interface and every glow.
 const SKY := [
@@ -517,6 +517,10 @@ func invite(key: String) -> void:
 	critter.visible = not scenery.visible
 	critter.setup(key, area, goal)
 	critter.left.connect(remove_critter)
+	critter.answered.connect(func(at: Vector2) -> void:
+		Sfx.play("pop", 1.3)
+		if not Prefs.calm:
+			fx.hum(at))
 	_items.add_child(critter)
 
 
@@ -627,8 +631,8 @@ func _update_light() -> void:
 		g.node.modulate = Color(g.color, lerpf(g.day, g.night, dark) * pulse)
 
 
-## Snek is one long sprite, so each piece of decor decides whether it stands in front of
-## the part of Snek passing by. A third of the pieces re-check each frame.
+## The whole body shares one layer. Keep the order chosen on approach until the
+## tail clears the piece, even if a nearer coil passes on the opposite side.
 func _sort_against_snek() -> void:
 	if arranger.active:
 		return
@@ -645,7 +649,12 @@ func _sort_against_snek() -> void:
 			if d < best:
 				best = d
 				below = snek.segments[s].y + snek.radius * 0.4 < item.position.y
-		item.z_index = 1 if below and best < 140.0 else 0
+		if best > 150.0:
+			item.remove_meta("crossing")
+			item.z_index = 0
+		elif best < 140.0 and not item.has_meta("crossing"):
+			item.set_meta("crossing", true)
+			item.z_index = 1 if below else 0
 
 
 func _ripple(delta: float) -> void:
@@ -669,3 +678,4 @@ func lift_home(on: bool) -> void:
 	_items.z_index = 3 if on else 0
 	for item: Node2D in _items.get_children():
 		item.z_index = 0
+		item.remove_meta("crossing")
