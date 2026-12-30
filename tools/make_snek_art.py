@@ -825,7 +825,7 @@ def hats() -> None:
         t = math.tau * i / 8
         a.stroke(f"M1 -106 L{1 + math.cos(t) * 13:.1f} {-106 + math.sin(t) * 13:.1f}", ("#ffd95e", "#ff8fae")[i % 2], 5)
     a.oval(1, -106, 6, 6, "#fff3b0", "#d79a3c", 2)
-    a.save("hats/party")
+    a.save("hats/party", mid=(100, 143))
 
     # Flower Crown.
     a = Art()
@@ -875,7 +875,7 @@ def hats() -> None:
     a.stroke("M-16 -80 Q-13 -66 -17 -54 M14 -82 Q11 -68 15 -54", "#dccddb", 3)
     a.path("M-34 -52 Q0 -64 34 -52 L36 -29 Q0 -42 -36 -29Z", "#ffffff", "#c2aebf")
     a.path(heart(0, -46, 6.5), "#ff8fae", "#d9607f", 2)
-    a.save("hats/chef")
+    a.save("hats/chef", mid=(100, 146))
 
     # Froggy Hood: sits right round the face.
     a = Art()
@@ -939,7 +939,7 @@ def hats() -> None:
     a.spot(-16, -49, 3, 3.6, "#a8ecd0")
     a.spot(16, -49, 3, 3.6, "#a8ecd0")
     a.add("</g>")
-    a.save("hats/crown")
+    a.save("hats/crown", mid=(100, 145))
 
     # Berry Beret.
     a = Art()
@@ -1004,7 +1004,7 @@ def hats() -> None:
     a.spot(18, -77, 3.4, 4, "#33213c")
     a.spot(17, -78.6, 1.3, 1.4, "#ffffff")
     a.soft(12, -69, 5, 3.4, "#ff8a7a", 0.8)
-    a.save("hats/duck")
+    a.save("hats/duck", mid=(100, 144))
 
     # Birthday Cake.
     a = Art()
@@ -1025,7 +1025,7 @@ def hats() -> None:
             "#e08a3c",
             1.8,
         )
-    a.save("hats/cake")
+    a.save("hats/cake", mid=(100, 143))
 
     # Teacup, perfectly balanced.
     a = Art()
@@ -1038,7 +1038,7 @@ def hats() -> None:
     a.path(heart(0, -58, 7), "#ff9fb6", w=0, plain=True)
     a.stroke("M-8 -90 C-14 -98 -2 -102 -8 -110 M8 -90 C2 -98 14 -102 8 -110", "#ffffff", 3.6, 0.85)
     a.add("</g>")
-    a.save("hats/teacup")
+    a.save("hats/teacup", mid=(100, 143))
 
     # Headphones with cat ears.
     a = Art()
@@ -1058,7 +1058,9 @@ def hats() -> None:
 
     # Mushroom Cap.
     a = Art()
-    cap = "M-58 -28 C-60 -66 -32 -90 0 -90 C32 -90 60 -66 58 -28 C40 -40 20 -34 0 -34 C-20 -34 -40 -40 -58 -28Z"
+    cap = (
+        "M-57 -22 C-61 -62 -32 -90 0 -90 C32 -90 61 -62 57 -22 Q56 -18 51 -20 C33 -31 -33 -31 -51 -20 Q-56 -18 -57 -22Z"
+    )
     a.path(cap, "#ff7f8f", "#b5435e")
     clip = a.clip(cap)
     a.add(f'<g clip-path="url(#{clip})">')
@@ -1074,7 +1076,7 @@ def hats() -> None:
         a.spot(x, y, r, r * 0.86, "#fff8f2")
     a.add("</g>")
     a.spot(-22, -80, 9, 4, "#ffffff", 0.7, -28)
-    a.save("hats/shroom")
+    a.save("hats/shroom", mid=(100, 143))
 
     # Shooting Star clip with a rainbow tail.
     a = Art()
@@ -1103,7 +1105,7 @@ def hats() -> None:
     )
     a.path(star(15, -84, 12, 0.52, 5, 9), "#ffea8c", "#b57737", 2.4)
     a.path(star(34, -72, 7, 0.4, 4), "#fffaf0", "#9876bf", 2)
-    a.save("hats/moon")
+    a.save("hats/moon", mid=(100, 148))
 
     # Lucky Clover.
     a = Art()

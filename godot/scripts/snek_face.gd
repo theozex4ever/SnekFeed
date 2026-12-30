@@ -121,7 +121,7 @@ static func _draw_soft(on: CanvasItem, skin: Dictionary, hat: String, at: Vector
 	if hat == "":
 		layer.call("heads/%s_top" % skin.key, pose.lean * 2.0, sway * -1.6)
 	else:
-		var hover := Vector2(0, sin(pose.clock * 2.6) * 3.0) if hat == "halo" else Vector2(0, pose.squash * -14.0)
+		var hover := Vector2(0, sin(pose.clock * 2.6) * 3.0) if hat == "halo" else Vector2.ZERO
 		layer.call("hats/" + hat, pose.lean * 2.5 + hover, pose.lean.x * 0.03)
 
 
