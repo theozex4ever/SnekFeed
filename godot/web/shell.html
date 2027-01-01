@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>$GODOT_PROJECT_NAME</title>
+		<!--
+			The page around the web build. Godot fills in the $GODOT_ words when it exports.
+			It covers what a phone browser, or itch.io's frame, does not give the engine: quiet music and a
+			saved garden while another app is open, a typing sheet above the keyboard, copying without
+			clipboard permission, and a way back after the graphics are lost. scripts/web_page.gd calls `snek`.
+		-->
+		<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+/* The canvas can be a fraction of a pixel short, so the page takes the color of the lawn. */
+body { background: #a9dcc0; color: #483544; font: 500 18px/1.35 ui-rounded, 'Trebuchet MS', system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+.cover { position: fixed; inset: 0; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+.cover[hidden] { display: none; }
+.cover button { font: inherit; font-weight: 700; color: #483544; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: #ffacb8; }
+#status { background: $GODOT_SPLASH_COLOR; justify-content: center; }
+#status-splash { max-width: 100%; max-height: 62%; object-fit: contain; }
+#status-progress { width: min(260px, 70%); height: 14px; margin-top: 28px; border-radius: 7px; overflow: hidden; background: #ecd9c6; }
+#status-progress i { display: block; width: 0; height: 100%; border-radius: 7px; background: #ffacb8; transition: width .2s; }
+#status-notice { max-width: 26em; margin: 20px 0; text-align: center; white-space: pre-line; }
+#lost { background: #a9dcc0; justify-content: center; text-align: center; gap: 18px; }
+#sheet { background: #48354480; }
+#sheet form { width: min(100%, 520px); box-sizing: border-box; padding: 16px; border-radius: 26px; background: #fffaf0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#sheet label, #sheet textarea, #sheet input { grid-column: 1 / -1; }
+#sheet label { font-weight: 700; }
+/* 16px or more, or iPhones zoom the page in when the field gets focus. */
+#sheet textarea, #sheet input { font: 500 18px/1.35 system-ui, sans-serif; color: #483544; width: 100%; box-sizing: border-box; padding: 12px; border: 2px solid #d9c7f5; border-radius: 14px; background: #fff; touch-action: auto; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+#sheet textarea { height: 7em; resize: none; word-break: break-all; }
+#sheet button[type=button] { background: #f3dfcb; }
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+		<noscript>Snek Feed needs JavaScript.</noscript>
+
+		<div id="status" class="cover">
+			<img id="status-splash" src="$GODOT_SPLASH" alt="Snek Feed is loading">
+			<div id="status-progress"><i></i></div>
+			<div id="status-notice" hidden></div>
+			<button id="status-retry" hidden>Try again</button>
+		</div>
+		<div id="lost" class="cover" hidden>
+			<div>Snek dozed off while you were away.</div>
+			<button>Wake Snek up</button>
+		</div>
+		<div id="sheet" class="cover" hidden>
+			<form>
+				<label for="sheet-field"></label>
+				<button type="button">Cancel</button>
+				<button type="submit"></button>
+			</form>
+		</div>
+
+		<script>
+window.snek = (function () {
+	const canvas = document.getElementById('canvas');
+	const find = (query) => document.querySelector(query);
+	let audio = null;
+	let leaving = null; // the game's own save, set by listen()
+
+	// Many phones have three pixels to a point. Drawing two of them looks the same and halves the
+	// work, which keeps the phone cool.
+	const density = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+	if (density && density.get && density.configurable) {
+		Object.defineProperty(window, 'devicePixelRatio', { ...density, get: () => Math.min(2, density.get.call(window)) });
+	}
+
+	// Remember the engine's sound so it can rest while the page is out of sight.
+	const Sound = window.AudioContext || window.webkitAudioContext;
+	if (Sound) {
+		window.AudioContext = class extends Sound {
+			constructor(options) {
+				super(options);
+				audio = this;
+			}
+		};
+	}
+
+	// The engine writes saves to the browser's storage during a frame, and a hidden page gets none.
+	// So keep the frame it is waiting for, and run that one early when the page goes away.
+	const request = window.requestAnimationFrame.bind(window);
+	let next = null;
+	window.requestAnimationFrame = (callback) => {
+		const frame = { callback };
+		next = frame;
+		frame.id = request((time) => {
+			if (next === frame) {
+				next = null;
+			}
+			callback(time);
+		});
+		return frame.id;
+	};
+
+	function leave() {
+		if (!leaving) {
+			return;
+		}
+		leaving();
+		if (next) {
+			const frame = next;
+			next = null;
+			window.cancelAnimationFrame(frame.id);
+			frame.callback(performance.now());
+		}
+	}
+
+	// A hidden page gets no more frames, and a phone may close it without another word.
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) {
+			leave();
+		}
+		if (audio && audio.state !== 'closed') {
+			(document.hidden ? audio.suspend() : audio.resume()).catch(() => {});
+		}
+	});
+	window.addEventListener('pagehide', leave);
+
+	// Phones may take the graphics away from a page in the background. Only a reload brings them
+	// back. Listening on the way down keeps the engine from raising an alert that itch.io's frame blocks.
+	window.addEventListener('webglcontextlost', (event) => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		leave();
+		find('#lost').hidden = false;
+	}, true);
+	find('#lost button').addEventListener('click', () => window.location.reload());
+
+	// The older way to copy, because itch.io's frame does not allow navigator.clipboard.
+	function copy(text) {
+		const area = document.createElement('textarea');
+		area.value = text;
+		area.readOnly = true;
+		area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;-webkit-user-select:text;user-select:text';
+		document.body.appendChild(area);
+		area.focus({ preventScroll: true });
+		area.setSelectionRange(0, text.length);
+		let done = false;
+		try {
+			done = document.execCommand('copy');
+		} catch (err) {
+			done = false;
+		}
+		area.remove();
+		canvas.focus();
+		return done;
+	}
+
+	// A real text field at the top of the screen, where the keyboard cannot cover it and a long
+	// press offers Paste. `answer` receives the text, or null after Cancel.
+	function ask(title, text, limit, lines, button, answer) {
+		const sheet = find('#sheet');
+		const form = find('#sheet form');
+		const old = find('#sheet-field');
+		if (old) {
+			old.remove();
+		}
+		const field = document.createElement(lines ? 'textarea' : 'input');
+		field.id = 'sheet-field';
+		field.value = text;
+		field.autocomplete = 'off';
+		field.spellcheck = false;
+		if (limit > 0) {
+			field.maxLength = limit;
+		}
+		find('#sheet label').textContent = title;
+		find('#sheet label').after(field);
+		find('#sheet button[type=submit]').textContent = button;
+		const finish = (value) => {
+			field.blur();
+			sheet.hidden = true;
+			canvas.focus();
+			answer(value);
+		};
+		form.onsubmit = (event) => {
+			event.preventDefault();
+			finish(field.value);
+		};
+		find('#sheet button[type=button]').onclick = () => finish(null);
+		sheet.hidden = false;
+		field.focus({ preventScroll: true });
+		field.select();
+	}
+
+	return { copy, ask, listen: (callback) => { leaving = callback; } };
+}());
+		</script>
+		<script src="$GODOT_URL"></script>
+		<script>
+(function () {
+	const GODOT_CONFIG = $GODOT_CONFIG;
+	const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+	const status = document.getElementById('status');
+	const bar = document.getElementById('status-progress');
+
+	function fail(message) {
+		const notice = document.getElementById('status-notice');
+		const retry = document.getElementById('status-retry');
+		bar.hidden = true;
+		notice.textContent = message;
+		notice.hidden = false;
+		retry.hidden = false;
+		retry.onclick = () => window.location.reload();
+	}
+
+	function lost(err) {
+		if (!status.isConnected) {
+			return; // the game is running
+		}
+		console.error(err);
+		fail(`Snek got lost on the way. Check your connection and try again.\n\n${err && err.message ? err.message : err}`);
+	}
+
+	// The engine never reports some failed downloads, so the bar would stand still for ever.
+	window.addEventListener('unhandledrejection', (event) => lost(event.reason));
+	window.addEventListener('error', (event) => lost(event.error || event.message));
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length !== 0) {
+		fail(`This browser can't run Snek Feed. Please update it, or try Chrome or Safari.\n\n${missing.join('\n')}`);
+		return;
+	}
+	new Engine(GODOT_CONFIG).startGame({
+		onProgress(current, total) {
+			if (current > 0 && total > 0) {
+				bar.firstElementChild.style.width = `${Math.min(100, 100 * current / total)}%`;
+			}
+		},
+	}).then(() => status.remove(), lost);
+}());
+		</script>
+	</body>
+</html>

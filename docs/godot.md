@@ -31,6 +31,8 @@ godot/
   scripts/data.gd        every balance table: start here
   scripts/game_state.gd  economy, shedding, collection, wishes and presents (no nodes)
   scripts/feeding.gd     snack lifecycle (no nodes)
+  scripts/web_page.gd    the browser side: saving when hidden, copying and typing on phones
+  web/shell.html         the page around the web build: loading screen, typing sheet, lost graphics
   scripts/save_store.gd  saves, recovery, import from the Python game, backup codes
   scripts/title.gd       opening meadow and entry into the garden
   scripts/game.gd        main loop that wires everything together
@@ -244,7 +246,8 @@ the results as artifacts. It publishes nothing. Before a release, raise the vers
 
 ### itch.io (first)
 
-1. Create a project, set *Kind of project* to **HTML**, and upload `snekfeed-web.zip`.
+1. Run `tools/build_itch.sh`. Create a project, set *Kind of project* to **HTML**, and upload
+   `godot/build/snekfeed-web.zip`. To update a published game, replace the file in the same project: saves stay.
 2. Tick *This file will be played in the browser*. Viewport 1280 x 720, tick *Mobile friendly* with orientation
    *Any*, and *Fullscreen button*. SharedArrayBuffer is not needed: the web build is single-threaded.
 3. Add the desktop zips as downloads. They are not signed by Microsoft, so Windows warns on first launch.
@@ -253,21 +256,28 @@ the results as artifacts. It publishes nothing. Before a release, raise the vers
 
 ### Google Play (second)
 
-1. Create the upload key once and back it up somewhere safe:
+1. The upload key lives outside the repository, in `~/Android/keys`, with its password beside it. Back that
+   folder up: every later upload must be signed with the same key. To make one on a new machine:
 
    ```sh
-   keytool -genkeypair -keystore release.keystore -alias snekfeed -keyalg RSA -keysize 4096 -validity 10000
+   keytool -genkeypair -keystore snekfeed-upload.keystore -storetype PKCS12 -alias snekfeed -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-   Use the same password for the store and the key.
-2. Add the repository secrets `ANDROID_RELEASE_KEYSTORE_BASE64` (`base64 -w0 release.keystore`),
-   `ANDROID_RELEASE_KEY_ALIAS` and `ANDROID_RELEASE_KEY_PASSWORD`. The workflow then also builds
-   `SnekFeed.aab`. Until those exist it builds only the tester APK.
+   Use the same password for the store and the key, and save it as `snekfeed-upload.password`. The script also
+   wants a throwaway debug key there, `unused-debug.keystore`, alias `androiddebugkey`, password `android`.
+2. Raise `version/code` by one in both Android presets (not for the first upload), then run
+   `tools/build_android.sh`. It needs Java 17 and the Android SDK (`platform-tools`, `platforms;android-36`,
+   `build-tools;36.1.0`). It writes to `godot/build/android`:
+   - `SnekFeed.aab` is the file Google Play takes. Play has refused APKs for new apps since August 2021.
+   - `SnekFeed.apk` is the same game, to install straight onto a phone.
+
+   The workflow can build the bundle too, once it has the secrets `ANDROID_RELEASE_KEYSTORE_BASE64`
+   (`base64 -w0 snekfeed-upload.keystore`), `ANDROID_RELEASE_KEY_ALIAS` and `ANDROID_RELEASE_KEY_PASSWORD`.
 3. In Play Console, create the app, upload the bundle to a closed test, and fill in the forms using
    `godot/store/google-play.md`.
 4. Personal developer accounts created after 13 November 2023 need 12 testers opted in for 14 days in a row
    before production opens ([Google's rule](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en)).
 
-The tester APK is signed with the same key as the Python game's debug APK, so it installs over it and brings
-that Snek along. The Play version uses another key, so moving from the tester APK to Play means uninstalling:
+The workflow's tester APK is signed with the same key as the Python game's debug APK, so it installs over it and brings
+that Snek along. The Play version uses another key, so moving from any APK to Play means uninstalling:
 copy the backup code from Settings first.

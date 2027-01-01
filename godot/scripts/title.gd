@@ -22,7 +22,9 @@ var _foreground := Node2D.new()
 func _ready() -> void:
 	Prefs.load_all()
 	Look.fonts()
-	Look.compact = OS.has_feature("mobile") or minf(get_window().size.x, get_window().size.y) < 560
+	# Phone browsers count physical pixels, three or so to a point.
+	var density := maxf(1.0, DisplayServer.screen_get_scale())
+	Look.compact = OS.has_feature("mobile") or minf(get_window().size.x, get_window().size.y) / density < 560
 	_build_meadow()
 	_build_snek()
 	_build_menu()
@@ -168,13 +170,13 @@ func _fit() -> void:
 		word.rotation = sign_x * 0.045
 		word.position = -word.pivot_offset + (Vector2(0, sign_x * 68) if tall else Vector2(sign_x * 177, 0))
 	_start.position = Vector2(-155, 302 if tall else 226)
-	var margin := 24.0
+	var margin := Vector2(24, 24)
 	if OS.has_feature("mobile"):
 		var safe := DisplayServer.get_display_safe_area()
 		if safe.has_area():
 			var px := Vector2(get_window().size)
-			margin += maxf(safe.position.y, px.x - safe.end.x) * view.x / px.x / scale.x
-	_sound.position = Vector2(half.x - margin - _sound.size.x, -half.y + margin)
+			margin += Vector2(maxf(0, px.x - safe.end.x), maxf(0, safe.position.y)) * view.x / px.x / scale.x
+	_sound.position = Vector2(half.x - margin.x - _sound.size.x, -half.y + margin.y)
 
 
 func _process(delta: float) -> void:

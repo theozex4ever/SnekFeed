@@ -38,6 +38,44 @@ func test_store_images_have_their_size() -> void:
 			eq(_size(STORE + file), Vector2i(wide, high), file)
 
 
+## The page and scripts/web_page.gd only meet in a browser, where no test runs.
+func test_web_page_has_what_the_game_calls() -> void:
+	var presets := ConfigFile.new()
+	eq(presets.load("res://export_presets.cfg"), OK, "presets")
+	var path: String = presets.get_value("preset.0.options", "html/custom_html_shell")
+	var shell := FileAccess.get_file_as_string(path)
+	for word: String in ["$GODOT_URL", "$GODOT_CONFIG", "$GODOT_HEAD_INCLUDE", "$GODOT_THREADS_ENABLED", "$GODOT_SPLASH\""]:
+		ok(shell.contains(word), "the page uses " + word)
+	ok(shell.contains("window.snek = "), "the page offers snek")
+	var offered := shell.get_slice("return { ", shell.count("return { ")).get_slice("};", 0)
+	var calls := RegEx.create_from_string("_page\\.(\\w+)\\(").search_all(FileAccess.get_file_as_string("res://scripts/web_page.gd"))
+	ok(calls.size() >= 3, "calls found")
+	for m in calls:
+		ok(offered.contains(m.get_string(1)), "snek offers " + m.get_string(1))
+
+
+## The engine plays the sample at the loop point too, before it jumps back. In a file that ends there it reads
+## past the end, which closes the whole game on Android. So looping sounds go on a little after their loop.
+func test_looping_sounds_go_on_past_the_loop() -> void:
+	var loops := 0
+	for f in DirAccess.get_files_at("res://audio"):
+		if f.get_extension() != "wav":
+			continue
+		var sound: AudioStreamWAV = load("res://audio/" + f)
+		if sound.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+			continue
+		loops += 1
+		eq(sound.format, AudioStreamWAV.FORMAT_16_BITS, f + " is uncompressed, so its samples can be counted")
+		var data := sound.data
+		var spare := data.size() / (4 if sound.stereo else 2) - sound.loop_end
+		ok(spare >= 16, "%s goes on for %d samples after its loop" % [f, spare])
+		for i in mini(spare, 64):
+			if data.decode_s16((sound.loop_end + i) * 2) != data.decode_s16((sound.loop_begin + i) * 2):
+				ok(false, "%s sounds the same after the loop as at its start" % f)
+				break
+	ok(loops > 0, "the purr loops")
+
+
 func _pngs(folder: String) -> Array:
 	var found := Array(DirAccess.get_files_at(folder)).filter(func(f: String) -> bool: return f.get_extension() == "png")
 	ok(not found.is_empty(), "images in " + folder)

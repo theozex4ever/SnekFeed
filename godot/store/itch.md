@@ -20,9 +20,9 @@ small friend you started with loops around the whole garden.
 - **Make it yours.** Move every pebble, pond and cottage wherever you like, and watch the terrarium grow with your collection.
 - **Listen to the rain.** Now and then a shower passes by. Look out for the rainbow.
 - **Shed.** Snek starts over tiny in a brand new skin, and keeps a permanent bonus. There are 18 skins to find, three of them pixel art.
-- **Dress up.** 19 hats, some earned by playing, including a rubber duck and a teacup.
+- **Dress up.** 28 hats, some earned by playing, including a rubber duck and a teacup.
 - **Bubble time.** Pop bubbles with Snek and play a tune. Nothing to lose, no timer to beat.
-- **Meet the neighbors.** 8 critters visit, some only after dark.
+- **Meet the neighbors.** 8 critters visit, some only after dark. Greet them often and they become friends with a keepsake to share.
 - **Grant wishes.** Now and then Snek dreams of one particular snack.
 
 Nothing bad ever happens to Snek. They can't get sick, starve or leave, and no streak is ever lost.

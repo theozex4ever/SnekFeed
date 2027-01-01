@@ -4,9 +4,11 @@ extends Node2D
 
 const AUTOSAVE_EVERY := 15.0
 const STROKE_DISTANCE := 45.0  ## finger travel over Snek per pet, in garden units
+const STROKE_REST := 0.1  ## seconds between the pets of one stroke, so fast rubbing stays a cuddle and not a flood
 const WELCOME_MIN_AWAY := 60.0
 const ASLEEP_AFTER := 5.0  ## a longer gap between frames means the app was in the background
 const FINGER_SLACK := 14.0
+const BACK_GAP := 450  ## milliseconds; Android repeats a held button sooner than this
 
 @export var force_phone := false  ## for screenshots: lay out as a phone whatever the screen
 var save_path := SaveStore.PATH
@@ -28,6 +30,7 @@ var _life := GardenLife.new()
 var _whim_t := 8.0
 var _previous_whim := ""
 var _last_touch := Vector2.INF
+var _last_back := -BACK_GAP - 1
 var _pet_memory_t := 0.0
 var _sneeze_t := 45.0
 var _tasty_rest := 0.0
@@ -37,6 +40,7 @@ var _save_t := AUTOSAVE_EVERY
 var _clock := 0.0  ## wall time of the last frame
 var _stroking := false
 var _stroke := 0.0
+var _stroke_rest := 0.0
 var _stroke_pets := 0  ## pets in this one stroke; a purr starts on the second
 var _last_pointer := Vector2.ZERO
 var _thought := Node2D.new()
@@ -72,6 +76,7 @@ func _ready() -> void:
 	garden.sync_home(state, true)
 	garden.snek.reset(state.level)
 	_report_recovery()
+	WebPage.on_leave(_pause)
 	if caught_up:
 		_save()
 
@@ -115,6 +120,8 @@ func _report_recovery() -> void:
 	}
 	if store.problem != "":
 		ui.toast(messages[store.problem], Data.PEACH)
+	if not WebPage.keeps_saves():
+		ui.toast("This browser won't keep your garden. Copy your code in Settings before you go.", Data.PEACH)
 	if store.imported:
 		ui.toast("%s moved in with all your progress!" % state.name, Data.BUTTER)
 	_welcome(store.away, store.earned)
@@ -132,6 +139,8 @@ func _welcome(away: float, earned: float) -> void:
 
 ## Pick a canvas size from the physical screen, then lay everything out inside it.
 func _fit() -> void:
+	if WebPage.asking:
+		return  # only the keyboard; GameUI asks again once it is gone
 	var window := get_window()
 	var px := Vector2(window.size)
 	if px.x < 1.0 or px.y < 1.0:
@@ -217,6 +226,7 @@ func _process(delta: float) -> void:
 	garden.weather.sunny = garden.night() < 0.2
 	if not garden.scenery.visible and snek.wants_zzz():
 		garden.fx.zzz(snek.face() + Vector2(0.9, -0.9) * snek.head_radius())
+	_stroke_rest -= dt
 	_sneeze_t -= dt
 	if _sneeze_t <= 0.0:
 		_sneeze_t = randf_range(70.0, 160.0)
@@ -437,18 +447,27 @@ func _notification(what: int) -> void:
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-			garden.trail.drawing = false
-			garden.bubbles.dragging = false
-			if care.bathing:
-				care.bath.release()
-			_stop_stroking()
-			_let_go()
-			garden.snek.pointer = Vector2.INF
-			_save()  # the system may close us without another word
+			_pause()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			_quit()
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			_back()
+			# Godot reports one press of Android's back button twice, and more often while it is held.
+			var now := Time.get_ticks_msec()
+			if now - _last_back > BACK_GAP:
+				_back()
+			_last_back = now
+
+
+## Out of sight. The system may close us without another word.
+func _pause() -> void:
+	garden.trail.drawing = false
+	garden.bubbles.dragging = false
+	if care.bathing:
+		care.bath.release()
+	_stop_stroking()
+	_let_go()
+	garden.snek.pointer = Vector2.INF
+	_save()
 
 
 func _back() -> void:
@@ -547,8 +566,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		garden.snek.pointer = p
 		if _stroking and garden.snek.hit(p, _slack()):
 			_stroke += p.distance_to(_last_pointer)
-			if _stroke >= STROKE_DISTANCE:
+			if _stroke >= STROKE_DISTANCE and _stroke_rest <= 0.0:
 				_stroke = 0.0
+				_stroke_rest = STROKE_REST
 				_pet(p)
 		_last_pointer = p
 	elif event.is_action_pressed("ui_cancel"):
