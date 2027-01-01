@@ -148,6 +148,9 @@ def effect(name, seconds, events, peak=-6):
     if name != "purr":
         x *= envelope(t, 0.002, 0.03)
     x *= 10 ** (peak / 20) / max(abs(x))
+    if name == "purr":
+        # Godot plays the sample at the loop point too. With none there, Android closes the game.
+        x = np.concatenate([x, x[:64]])
     with wave.open(str(OUT / f"{name}.wav"), "wb") as stream:
         stream.setparams((1, 2, RATE, 0, "NONE", ""))
         stream.writeframes(np.rint(x * 32767).astype("<i2").tobytes())

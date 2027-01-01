@@ -1116,6 +1116,8 @@ func _press_shed() -> void:
 
 
 func _process(delta: float) -> void:
+	if _modal and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		lift_for_keyboard(DisplayServer.virtual_keyboard_get_height())
 	if _st == null or _hearts == null:
 		return
 	# The counter rolls instead of jumping, but always lands on the real value.
@@ -1409,6 +1411,18 @@ func modal_open() -> bool:
 	return _modal != null
 
 
+## Slides the card up until the field being typed in, and the buttons under it, clear the phone's keyboard.
+func lift_for_keyboard(px: int) -> void:
+	var up := 0.0
+	var field := get_viewport().gui_get_focus_owner()
+	if px > 0 and field and _modal.is_ancestor_of(field):
+		var spot := field.get_global_rect()
+		spot.position.y -= _modal.position.y
+		var room := _view.y * (1.0 - float(px) / get_window().size.y)
+		up = clampf(spot.end.y + 90.0 - room, 0.0, maxf(0.0, spot.position.y - _safe.y - 14.0))
+	_modal.position.y = -up
+
+
 func close_modal() -> void:
 	if _modal:
 		_modal.queue_free()
@@ -1655,6 +1669,9 @@ func _fill_settings(body: VBoxContainer) -> void:
 	field.custom_minimum_size.y = 66 if Look.compact else 48
 	field.text_changed.connect(func(t: String) -> void: action.emit("name", t, 1))
 	who.add_child(field)
+	_type_on_page(field, "Your snake's name", Data.NAME_LENGTH, "Save", func(t: String) -> void:
+		action.emit("name", t, 1)
+		field.text = _st.name)
 	naming.add_child(who)
 	list.add_child(naming)
 
@@ -1680,13 +1697,16 @@ func _fill_settings(body: VBoxContainer) -> void:
 	code.placeholder_text = "Paste a code here"
 	code.add_theme_font_size_override("font_size", Look.size("small"))
 	k.add_child(code)
+	_type_on_page(code, "Paste your backup code", 0, "Done", func(t: String) -> void: code.text = t)
 	var line := Look.hbox(8)
 	var copy := Look.button("Copy my code", Data.MINT, func() -> void:
 		action.emit("backup", "", 1)
 		code.text = backup_text
 		code.select_all()
-		DisplayServer.clipboard_set(backup_text)
-		toast("Backup code copied", Data.MINT))
+		if WebPage.copy(backup_text):
+			toast("Backup code copied", Data.MINT)
+		else:
+			toast("Couldn't copy it. Tap the code, then copy it by hand.", Data.PEACH))
 	var load_code := Look.button("Load this code", Data.SKY, func() -> void: import_requested.emit(code.text))
 	for b: Button in [copy, load_code]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1708,6 +1728,7 @@ func _fill_settings(body: VBoxContainer) -> void:
 	gift.custom_minimum_size.y = 66 if Look.compact else 48
 	gift.text_submitted.connect(func(code_text: String) -> void: action.emit("code", code_text, 1))
 	row.add_child(gift)
+	_type_on_page(gift, "Gift code", gift.max_length, "Done", func(t: String) -> void: gift.text = t)
 	var open := Look.button("Open", Data.BUTTER, func() -> void: action.emit("code", gift.text, 1))
 	open.custom_minimum_size.x = 96
 	row.add_child(open)
@@ -1732,6 +1753,27 @@ func _fill_settings(body: VBoxContainer) -> void:
 		text.text = "%s\n\n%s" % [Engine.get_license_text(), FileAccess.get_file_as_string("res://fonts/OFL.txt")]
 		body.add_child(text))
 	list.add_child(licenses)
+
+
+## In a phone browser, tapping a field opens the page's own typing sheet instead.
+func _type_on_page(field: Control, title: String, limit: int, button: String, answer: Callable) -> void:
+	if not WebPage.types():
+		return
+	field.focus_mode = Control.FOCUS_NONE
+	var tap := Button.new()
+	tap.flat = true
+	tap.focus_mode = Control.FOCUS_NONE
+	tap.mouse_filter = Control.MOUSE_FILTER_PASS
+	tap.accessibility_name = title
+	field.add_child(tap)
+	tap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var here: WeakRef = weakref(field)  # another card may replace this one while the sheet is open
+	tap.pressed.connect(func() -> void:
+		WebPage.ask(title, field.get("text"), limit, field is TextEdit, button,
+			func(text: String) -> void:
+				if here.get_ref():
+					answer.call(text),
+			func() -> void: get_window().size_changed.emit()))
 
 
 func _slider(into: VBoxContainer, text: String, value: float, on_change: Callable) -> void:

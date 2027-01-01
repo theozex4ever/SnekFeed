@@ -254,6 +254,7 @@ func _shoot(scene: String, out: String) -> void:
 		snek.position = game._to_garden(centre) - snek.head()
 	RenderingServer.force_draw()
 	var shot := stage.get_texture().get_image()
+	shot.convert(Image.FORMAT_RGB8)  # Google Play refuses screenshots with transparency
 	if shot.get_size() != wanted:
 		_fail("%s is %s, want %s" % [scene, shot.get_size(), wanted])
 	var file := out.path_join(scene)

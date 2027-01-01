@@ -103,7 +103,29 @@ func test_stroking_pets() -> void:
 		var m := InputEventMouseMotion.new()
 		m.position = at + Vector2(6.0 * (i % 2), 0)
 		game._unhandled_input(m)
+		game._stroke_rest = 0.0
 	ok(game.state.pets >= 4, "stroking keeps petting: %d" % game.state.pets)
+	await close()
+
+
+func test_rubbing_very_fast_pets_at_a_steady_pace() -> void:
+	await boot()
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = on_snek()
+	game._unhandled_input(down)
+	var before: int = game.state.pets
+	for frame in 120:
+		for i in 8:
+			var m := InputEventMouseMotion.new()
+			m.position = on_snek() + Vector2(30.0 * (i % 2), 0)
+			game._unhandled_input(m)
+		game._process(1.0 / 60.0)
+	var pets: int = game.state.pets - before
+	ok(pets >= 15 and pets <= 21, "two seconds of rubbing give about twenty pets: %d" % pets)
+	ok(Sfx.purring, "and a purr")
+	click(Vector2(-500, -500))  # lift the finger
 	await close()
 
 
@@ -210,6 +232,63 @@ func test_background_time_is_credited_once() -> void:
 	eq(game.state.hearts, before, "a normal frame earns no extra")
 	game._notice_absence(now)
 	eq(game.state.hearts, before, "a clock set back earns nothing")
+	await close()
+
+
+## A phone browser hides the page without a word, so this is the last chance to save.
+func test_a_hidden_page_saves_and_drops_the_finger() -> void:
+	await boot()
+	game.state.hearts = 321.0
+	game._stroking = true
+	game._pause()
+	ok(not game._stroking, "no stroke goes on")
+	ok(SaveStore.new(SAVE).recover(game.state.saved_at).hearts >= 321.0, "saved")
+	# The keyboard may shrink the page. That must not rebuild the screen under the typing sheet.
+	WebPage.asking = true
+	game._shape = Vector4.ZERO
+	game._fit()
+	eq(game._shape, Vector4.ZERO, "the layout waits")
+	WebPage.asking = false
+	game._fit()
+	ok(game._shape != Vector4.ZERO, "and catches up")
+	await close()
+
+
+## Android's back button arrives twice per press. The second must not close more, or leave the game.
+func test_one_back_press_closes_one_thing() -> void:
+	await boot()
+	game.ui.open_journal()
+	game.ui._show_basket()
+	ok(game.ui.sheet_open and game.ui.modal_open(), "a card over a sheet")
+	for i in 2:
+		game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	ok(not game.ui.modal_open(), "the card closes")
+	ok(game.ui.sheet_open, "the sheet stays")
+	game._last_back -= game.BACK_GAP + 1  # later
+	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	ok(not game.ui.sheet_open, "the next press closes the sheet")
+	await close()
+
+
+func test_the_keyboard_does_not_cover_the_field() -> void:
+	await boot()
+	game.force_phone = true
+	tree.root.size = Vector2i(1080, 2400)
+	game._fit()
+	game.ui._open("settings")
+	for i in 4:
+		await tree.process_frame
+	var fields: Array[Node] = game.ui._modal.find_children("*", "LineEdit", true, false)
+	var gift: LineEdit = fields[-1]
+	gift.grab_focus()
+	var room: float = game.ui._view.y * (1.0 - 900.0 / 2400.0)
+	ok(gift.get_global_rect().end.y > room, "the keyboard would cover it")
+	for i in 2:  # and it stays put from frame to frame
+		game.ui.lift_for_keyboard(900)
+		ok(gift.get_global_rect().end.y < room, "lifted clear")
+		ok(gift.get_global_rect().position.y > 0, "still on screen")
+	game.ui.lift_for_keyboard(0)
+	eq(game.ui._modal.position.y, 0.0, "back down")
 	await close()
 
 
